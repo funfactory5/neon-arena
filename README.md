@@ -60,7 +60,7 @@ Neon Arena, Haven (dokken bij zonsondergang), Ruines (woestijntempel), Nachtstad
 ## Bots, dansjes, accounts en talen
 - **Bots**: kies in de lobby 3, 6 of 10 bots en hoe moeilijk ze zijn. Ze lopen rond, zoeken je op en schieten terug.
 - **Dansjes**: houd **B** ingedrukt, beweeg de muis naar een dansje en laat B los. Lopen of schieten stopt het dansen.
-- **Accounts**: met INLOGGEN maak je een account op deze server. Je munten, level en skins worden dan in `data/accounts.json` bewaard.
+- **Accounts**: klik op INLOGGEN en maak een account met je e-mail en wachtwoord. Je munten, level, skins, outfits en dansjes worden online bewaard (Firebase) en je hebt ze op elke computer, ook op de GitHub Pages-site. Instellingen staan in `public/js/firebase-config.js` (niet geheim); de beveiligingsregels in `firestore.rules` zorgen dat iedereen alleen zijn eigen profiel kan zien en aanpassen.
 - **Talen**: Nederlands, English, Deutsch en Español (⚙ instellingen).
 
 ## Lobby, locker en winkel

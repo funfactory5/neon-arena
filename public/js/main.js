@@ -14,6 +14,7 @@ import { initLoot, applySkin, applyOutfit, untrackSkin, tickSkins, reward, profi
 import { t as tr, applyI18n, lang, LANGS, setLang } from './i18n.js';
 import { createLocalServer } from './localserver.js';
 import { createParty } from './party.js';
+import * as cloud from './cloud.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1749,7 +1750,61 @@ function accLoggedIn(r, keepLocal) {
   if (!started) { $('name').value = r.user; settings.name = r.user; saveSettings(); }
   accUI();
 }
+// ---- accounts met e-mail via Firebase (werkt ook op GitHub Pages)
+let cloudUser = null, cloudSaveT = null;
+function cloudUI() {
+  const nm = cloudUser ? (cloudUser.displayName || cloudUser.email.split('@')[0]) : '';
+  $('accountbtn').textContent = cloudUser ? `👤 ${nm}` : tr('login');
+  $('accountbtn').classList.toggle('on', !!cloudUser);
+  $('accform').classList.toggle('hidden', !!cloudUser);
+  $('accinfo').classList.toggle('hidden', !cloudUser);
+  $('accwho').textContent = cloudUser ? tr('loggedIn', { u: cloudUser.email }) : '';
+}
+function initCloudAccount() {
+  $('accemailrow').classList.remove('hidden');
+  $('accforgot').classList.remove('hidden');
+  $('accuserlabel').textContent = tr('nameNew');
+  $('accountwin').querySelector('.hint').textContent = tr('accNoteCloud');
+  $('accuser').value = settings.name || '';
+  const msg = (t) => { $('accmsg').textContent = t; };
+  $('accountbtn').onclick = () => { msg(''); $('accountwin').classList.remove('hidden'); };
+  $('accclose').onclick = () => $('accountwin').classList.add('hidden');
+  const email = () => $('accemail').value.trim(), pass = () => $('accpass').value;
+  const run = async (fn) => {
+    msg('…');
+    try { await fn(); msg(''); $('accpass').value = ''; $('accountwin').classList.add('hidden'); }
+    catch (e) { console.warn(e); msg(tr(cloud.errKey(e))); }
+  };
+  $('acclogin').onclick = () => run(() => cloud.login(email(), pass()));
+  $('accreg').onclick = () => run(() => cloud.register(email(), pass(), ($('accuser').value.trim() || settings.name || 'Speler').slice(0, 16), profile));
+  $('accpass').onkeydown = (e) => { if (e.code === 'Enter') $('acclogin').click(); };
+  $('accforgot').onclick = async () => {
+    try { await cloud.resetPassword(email()); msg(tr('resetSent')); } catch (e) { msg(tr(cloud.errKey(e))); }
+  };
+  $('acclogout').onclick = () => cloud.logout();
+  // ingelogd blijven: Firebase onthoudt je, ook na herladen
+  cloud.onUser(async (u) => {
+    cloudUser = u;
+    if (u) {
+      try {
+        const d = await cloud.loadProfile(u);
+        if (d && d.profile) replaceProfile(d.profile);
+        else await cloud.saveProfile(u, u.displayName || settings.name, profile);
+        const nm = (d && d.name) || u.displayName;
+        if (nm && !started) { $('name').value = nm; settings.name = nm; saveSettings(); }
+      } catch (e) { console.warn(e); }
+    }
+    cloudUI();
+  });
+  setSaveHook(() => {
+    if (!cloudUser) return;
+    clearTimeout(cloudSaveT);
+    cloudSaveT = setTimeout(() => cloud.saveProfile(cloudUser, settings.name, profile).catch((e) => console.warn(e)), 1200);
+  });
+  cloudUI();
+}
 function initAccount() {
+  if (cloud.cloudEnabled()) { initCloudAccount(); return; }
   if (local) { $('accountbtn').style.display = 'none'; return; }
   accUI();
   $('accountbtn').onclick = () => { $('accmsg').textContent = ''; $('accountwin').classList.remove('hidden'); };

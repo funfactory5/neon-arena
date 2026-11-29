@@ -158,10 +158,12 @@
     <div class="shophead"><h2 data-i18n="account"></h2><button class="xbtn" id="accclose">✕</button></div>
     <p class="hint" data-i18n="accNote"></p>
     <div id="accform">
-      <label><span data-i18n="accName"></span><input id="accuser" maxlength="16" autocomplete="username"></label>
+      <label id="accemailrow" class="hidden"><span data-i18n="email"></span><input id="accemail" type="email" maxlength="120" autocomplete="email"></label>
+      <label><span id="accuserlabel" data-i18n="accName"></span><input id="accuser" maxlength="16" autocomplete="nickname"></label>
       <label><span data-i18n="password"></span><input id="accpass" type="password" maxlength="64" autocomplete="current-password"></label>
       <p class="hint" data-i18n="pwWarn"></p>
       <div class="accbtns"><button id="acclogin" class="bigbtn" data-i18n="doLogin"></button><button id="accreg" class="bigbtn alt" data-i18n="doRegister"></button></div>
+      <button id="accforgot" class="linkbtn hidden" data-i18n="forgot"></button>
     </div>
     <div id="accinfo" class="hidden"><p id="accwho"></p><button id="acclogout" class="bigbtn alt" data-i18n="logout"></button></div>
     <p id="accmsg"></p>

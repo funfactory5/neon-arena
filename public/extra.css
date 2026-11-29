@@ -6,6 +6,7 @@
 .bigbtn.alt { background: #1a2430; color: #dfe7f0; border: 1px solid #2a3646; }
 .xbtn { margin-left: auto; background: #18212c; color: #fff; border: none; width: 34px; height: 34px; border-radius: 8px; font-size: 17px; cursor: pointer; }
 .accbtns { display: flex; gap: 10px; }
+.linkbtn { margin-top: 10px; background: none; border: none; color: var(--cyan); font-family: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; padding: 0; }
 #accmsg { min-height: 18px; margin-top: 10px; font-size: 13px; color: #ffb38a; }
 #accwho { font-size: 16px; font-weight: 700; margin-bottom: 12px; color: var(--cyan); }
 #accountbtn { padding: 9px 14px; border-radius: 10px; border: 1px solid #243040; background: rgba(13,19,27,.8); color: #fff; font-family: inherit; font-size: 13px; font-weight: 800; letter-spacing: 1px; cursor: pointer; white-space: nowrap; }
