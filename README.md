@@ -2,6 +2,11 @@
 
 Online 3D multiplayer shooter (free-for-all) in je browser. Alle modellen (wapen, speler, arena) zijn gebouwd in Blender met `blender/build_assets.py`.
 
+## Direct spelen in je browser
+**https://funfactory5.github.io/neon-arena/**
+
+Dit is de demo op GitHub Pages: jij tegen bots, met alle maps, de lobby, locker en winkel. GitHub Pages kan geen game-server draaien, dus samen met vrienden spelen gaat via de download hieronder.
+
 ## Downloaden
 Klik op GitHub op de groene knop **Code → Download ZIP** en pak de map uit, of gebruik:
 ```

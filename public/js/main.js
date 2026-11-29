@@ -12,6 +12,7 @@ import { getTextureSet, addBoxUVs } from './textures.js';
 import { initAudio, sfx, updateListener, setVolume } from './audio.js';
 import { initLoot, applySkin, applyOutfit, untrackSkin, tickSkins, reward, profile, EMOTES, EMOTE_IDS, ownedEmotes, setSaveHook, replaceProfile } from './loot.js';
 import { t as tr, applyI18n, lang, LANGS, setLang } from './i18n.js';
+import { createLocalServer } from './localserver.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -317,7 +318,7 @@ async function loadAssets() {
   }
   let first = 'arena';
   try {
-    const info = await (await fetch('/info')).json();
+    const info = await getInfo();
     if (info.map) first = info.map;
     if (info.maps) mapNames = info.maps;
   } catch {}
@@ -1245,6 +1246,12 @@ function net(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
 
 function connect() {
   return new Promise((resolve, reject) => {
+    if (local) {
+      ws = { readyState: 1, send: (str) => local.receive(JSON.parse(str)) };
+      local.onMessage(onMessage);
+      connected = true; net({ t: 'join', name: settings.name, hue: settings.hue, skin: profile.skin, outfit: profile.outfit });
+      resolve(); return;
+    }
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     ws.onopen = () => { connected = true; net({ t: 'join', name: settings.name, hue: settings.hue, skin: profile.skin, outfit: profile.outfit }); resolve(); };
     ws.onerror = () => reject(new Error(tr('noConnect')));
@@ -1575,9 +1582,21 @@ canvas.addEventListener('mousedown', () => { if (locked && !captured) lockPointe
 // ================================================================ menu
 function setStatus(t) { $('status').textContent = t; }
 let refreshInfo = () => {}, lobbyCfg = null;
-async function postApi(url, body) {
+// zonder eigen server (bijv. GitHub Pages) draait er een mini-server in de browser: alleen jij + bots
+let local = null;
+async function getInfo() {
+  if (local) return local.info();
   try {
-    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await fetch('info', { cache: 'no-store' });
+    if (r.ok && (r.headers.get('content-type') || '').includes('json')) return await r.json();
+  } catch {}
+  local = await createLocalServer();
+  return local.info();
+}
+async function postApi(url, body) {
+  if (local) return url === '/api/config' ? local.config(body) : { error: 'offline' };
+  try {
+    const r = await fetch(url.slice(1), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     return await r.json();
   } catch { return { error: '?' }; }
 }
@@ -1601,6 +1620,7 @@ function accLoggedIn(r, keepLocal) {
   accUI();
 }
 function initAccount() {
+  if (local) { $('accountbtn').style.display = 'none'; return; }
   accUI();
   $('accountbtn').onclick = () => { $('accmsg').textContent = ''; $('accountwin').classList.remove('hidden'); };
   $('accclose').onclick = () => $('accountwin').classList.add('hidden');
@@ -1677,11 +1697,12 @@ function initMenu() {
   initAccount();
   $('settingsclose').onclick = () => $('settings').classList.add('hidden');
 
-  refreshInfo = () => fetch('/info').then(r => r.json()).then((i) => {
+  refreshInfo = () => getInfo().then((i) => {
     if (i.maps) mapNames = i.maps;
     if (!started && i.map && i.map !== currentMap) setMap(i.map);
     $('lobbyplayers').textContent = i.players ? tr('inArena', { n: i.players }) : tr('nobody');
-    if (i.lan.length) $('invite').innerHTML = `${tr('invite')}<br><b>${i.lan.join('</b> · <b>')}</b>`;
+    if (i.offline) $('invite').innerHTML = tr('offlineNote');
+    else if (i.lan.length) $('invite').innerHTML = `${tr('invite')}<br><b>${i.lan.join('</b> · <b>')}</b>`;
     lobbyCfg = i;
     for (const b of document.querySelectorAll('#botcount button')) b.classList.toggle('on', +b.dataset.v === i.bots);
     for (const b of document.querySelectorAll('#botdiff button')) b.classList.toggle('on', +b.dataset.v === i.diff);
