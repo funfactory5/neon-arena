@@ -1,6 +1,10 @@
 // Alle geluiden worden live gesynthetiseerd met WebAudio (geen bestanden nodig)
 import * as THREE from 'three';
 let ctx, master, noiseBuf, verb;
+let lowPower = false, active = 0;
+// zuinige modus (VR-bril): eenvoudiger 3D-geluid, geen galm en minder geluiden tegelijk
+export function setLowPower(on) { lowPower = on; }
+const tooBusy = () => active > (lowPower ? 24 : 64);
 
 export function initAudio() {
   if (ctx) { ctx.resume(); return; }
@@ -47,18 +51,20 @@ const _v = new THREE.Vector3();
 function out(pos) {
   if (!pos) return master;
   const p = ctx.createPanner();
-  p.panningModel = 'HRTF';
+  p.panningModel = lowPower ? 'equalpower' : 'HRTF';
   p.distanceModel = 'inverse';
   p.refDistance = 4; p.maxDistance = 200; p.rolloffFactor = 1.1;
   if (p.positionX) { p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z; }
   else p.setPosition(pos.x, pos.y, pos.z);
   p.connect(master);
-  p.connect(verb);
+  if (!lowPower) p.connect(verb);
   return p;
 }
 
 function noise(dest, t, dur, type, freq, q, gain, decay) {
+  if (tooBusy() || (lowPower && dest === verb)) return;
   const src = ctx.createBufferSource();
+  active++; src.onended = () => active--;
   src.buffer = noiseBuf;
   src.playbackRate.value = 0.8 + Math.random() * 0.4;
   const f = ctx.createBiquadFilter();
@@ -71,7 +77,9 @@ function noise(dest, t, dur, type, freq, q, gain, decay) {
 }
 
 function tone(dest, t, type, f0, f1, dur, gain) {
+  if (tooBusy()) return;
   const o = ctx.createOscillator();
+  active++; o.onended = () => active--;
   o.type = type;
   o.frequency.setValueAtTime(f0, t);
   o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);

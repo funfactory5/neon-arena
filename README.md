@@ -63,6 +63,8 @@ Met een VR-bril (bijv. Meta Quest) open je **https://neonarena.ctx.cl/** in de b
 - Het geweer zit in je **rechterhand**; je richt door je hand te bewegen en schiet met de **trekker**. De controller trilt bij elk schot.
 - **Linker stick** lopen (stick indrukken = sprinten), **rechter stick** links/rechts = draaien in stapjes.
 - **A** springen, **B** herladen.
+- **Twee handen**: houd je linkerhand bij de voorkant van het geweer en druk de **linker knijpknop** in. Het geweer richt dan van je rechter- naar je linkerhand.
+- **Bukken**: rechter stick omlaag (aan/uit), of ga gewoon echt door je knieen.
 - Op je **linkerpols** zit een schermpje met HP, munitie en kills.
 
 ## Bots, dansjes, accounts en talen

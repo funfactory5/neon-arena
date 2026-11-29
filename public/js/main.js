@@ -9,7 +9,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getTextureSet, addBoxUVs } from './textures.js';
-import { initAudio, sfx, updateListener, setVolume } from './audio.js';
+import { initAudio, sfx, updateListener, setVolume, setLowPower } from './audio.js';
 import { initLoot, applySkin, applyOutfit, untrackSkin, tickSkins, reward, profile, EMOTES, EMOTE_IDS, ownedEmotes, setSaveHook, replaceProfile } from './loot.js';
 import { t as tr, applyI18n, lang, LANGS, setLang } from './i18n.js';
 import { createLocalServer } from './localserver.js';
@@ -20,6 +20,7 @@ const $ = (id) => document.getElementById(id);
 
 // ================================================================ instellingen
 const IS_HEADSET = /OculusBrowser|Quest|Pico|Wolvic/i.test(navigator.userAgent);
+if (IS_HEADSET) setLowPower(true);
 const settings = Object.assign({ name: '', hue: Math.floor(Math.random() * 360), quality: IS_HEADSET ? 0 : 2, sens: 1, vol: 0.6 },
   JSON.parse(localStorage.getItem('na_settings') || '{}'));
 const saveSettings = () => localStorage.setItem('na_settings', JSON.stringify(settings));
@@ -1966,7 +1967,10 @@ function vrPerformance(on) {
     lampLights.forEach((l, i) => { l.visible = l.userData.used && i < (IS_HEADSET ? 1 : 3); });
     camera.far = mapBig ? 260 : 160; camera.updateProjectionMatrix();
     try { renderer.xr.setFoveation(1); } catch {}
+    setLowPower(true);
   } else if (vr.saved) {
+    setLowPower(IS_HEADSET);
+    vr.crouchToggle = false; keys.KeyC = false;
     renderer.shadowMap.enabled = vr.saved.shadows;
     camera.far = vr.saved.far; camera.updateProjectionMatrix();
     setupQuality();
@@ -2031,6 +2035,7 @@ function attachWrist(grip) {
   grip.add(m);
   const hand = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.1), new THREE.MeshStandardMaterial({ color: 0x222830, roughness: 0.6 }));
   grip.add(hand);
+  vr.leftHand = hand;
   vr.hud = m;
 }
 function updateWristHud(t) {
@@ -2048,6 +2053,34 @@ function updateWristHud(t) {
   g.fillText(me.alive ? (mapNames[currentMap] || '') : tr('eliminated'), 14, 115);
   vr.hudTex.needsUpdate = true;
 }
+// geweer met twee handen: richt van je rechterhand naar je linkerhand
+function vrTwoHands() {
+  const R = vr.grips.find((g) => g.userData.hand === 'right'), L = vr.grips.find((g) => g.userData.hand === 'left');
+  if (!vr.gun || !R || !L) return;
+  if (vr.leftGrip) {
+    if (!vr.twoHand) {
+      // alleen pakken als je linkerhand bij de voorkant van het geweer is
+      L.getWorldPosition(_lhp);
+      vr.gun.localToWorld(_fg.set(0, -0.03, -0.31));
+      if (_lhp.distanceTo(_fg) < 0.25) {
+        vr.twoHand = true;
+        try { L.userData.src?.gamepad?.hapticActuators?.[0]?.pulse(0.3, 40); } catch {}
+      }
+    }
+  } else vr.twoHand = false;
+  if (vr.twoHand) {
+    R.getWorldPosition(_rp); L.getWorldPosition(_lhp);
+    R.getWorldQuaternion(_rq);
+    _up.set(0, 1, 0).applyQuaternion(_rq);
+    _m4.lookAt(_rp, _lhp, _up);
+    _q2.setFromRotationMatrix(_m4);
+    vr.gun.quaternion.copy(_rq.invert().multiply(_q2)); // wereld-richting omrekenen naar de hand
+    if (vr.leftHand) vr.leftHand.visible = false;
+  } else {
+    vr.gun.rotation.set(-0.25, 0, 0);
+    if (vr.leftHand) vr.leftHand.visible = true;
+  }
+}
 // knoppen en sticks van de controllers uitlezen
 function pollVR(dt) {
   const session = renderer.xr.getSession(); if (!session) return;
@@ -2059,6 +2092,7 @@ function pollVR(dt) {
     if (src.handedness === 'left') {
       vr.moveX = deadzone(ax[0]); vr.moveY = deadzone(ax[1]);
       keys.ShiftLeft = b(3); // stick indrukken = sprinten
+      vr.leftGrip = b(1);    // knijpknop = geweer met twee handen vasthouden
     } else if (src.handedness === 'right') {
       mouseDown = b(0);           // trekker = schieten
       keys.Space = b(4);          // A = springen
@@ -2067,18 +2101,27 @@ function pollVR(dt) {
       // stick links/rechts = draaien in stapjes (prettiger dan vloeiend draaien)
       if (Math.abs(ax[0]) > 0.7) { if (vr.snapReady) { vr.turn -= Math.sign(ax[0]) * Math.PI / 6; vr.snapReady = false; } }
       else if (Math.abs(ax[0]) < 0.3) vr.snapReady = true;
+      // stick omlaag = bukken aan/uit
+      if (ax[1] > 0.75 && Math.abs(ax[0]) < 0.5) { if (vr.crouchReady) { vr.crouchToggle = !vr.crouchToggle; vr.crouchReady = false; } }
+      else if (ax[1] < 0.4) vr.crouchReady = true;
     }
   }
+  // echt door je knieen gaan telt ook als bukken (hoofd lager dan ~1.1 m)
+  keys.KeyC = vr.crouchToggle || (camera.position.y > 0.2 && camera.position.y < 1.1);
   keys.KeyW = vr.moveY < -0.3; keys.KeyS = vr.moveY > 0.3; keys.KeyD = vr.moveX > 0.3; keys.KeyA = vr.moveX < -0.3;
 }
 const _vd = new THREE.Vector3();
+const _rp = new THREE.Vector3(), _lhp = new THREE.Vector3(), _fg = new THREE.Vector3(), _up = new THREE.Vector3();
+const _rq = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m4 = new THREE.Matrix4();
 function vrCamera() {
   dolly.position.copy(me.pos);
+  if (vr.crouchToggle) dolly.position.y -= 0.55; // met de stick gebukt: je zicht gaat ook omlaag
   dolly.rotation.set(0, vr.turn, 0);
-  // jouw kijkrichting (van de headset) gebruiken voor lopen en voor wat anderen zien
-  renderer.xr.getCamera().getWorldDirection(_vd);
-  me.yaw = Math.atan2(-_vd.x, -_vd.z);
+  // kijkrichting van de headset (binnen de dolly) + de draaiing van de dolly = richting in de wereld
+  _vd.set(0, 0, -1).applyQuaternion(camera.quaternion);
+  me.yaw = Math.atan2(-_vd.x, -_vd.z) + vr.turn;
   me.pitch = Math.asin(Math.max(-1, Math.min(1, _vd.y)));
+  vrTwoHands();
   if (viewModel) viewModel.visible = false;
   if (vr.gun) vr.gun.visible = me.alive;
 }
