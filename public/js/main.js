@@ -46,7 +46,10 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0xc9b49e, 0.0055);
 const camera = new THREE.PerspectiveCamera(BASE_FOV, innerWidth / innerHeight, 0.05, 600);
 camera.rotation.order = 'YXZ';
-scene.add(camera);
+const dolly = new THREE.Group(); // in VR: jouw voeten in de wereld
+scene.add(dolly);
+dolly.add(camera);
+renderer.xr.enabled = true;
 
 // view-model (wapen) in eigen scene, zodat hij nooit door muren steekt
 const vmScene = new THREE.Scene();
@@ -851,6 +854,16 @@ function shoot() {
   const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
   dir.addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize();
   ray.set(camera.getWorldPosition(new THREE.Vector3()), dir);
+  if (vrOn() && vr.gun) {
+    // in VR schiet je vanuit de loop van het geweer in je hand
+    const q = vr.gun.getWorldQuaternion(new THREE.Quaternion());
+    const d2 = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+    const r2 = new THREE.Vector3(1, 0, 0).applyQuaternion(q), u2 = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+    d2.addScaledVector(r2, Math.cos(a) * r * 0.6).addScaledVector(u2, Math.sin(a) * r * 0.6).normalize();
+    dir.copy(d2);
+    ray.set(vr.muzzle.getWorldPosition(new THREE.Vector3()), dir);
+    vr.haptic?.(0.5, 35);
+  }
 
   const world = raycastWorld(ray, W.range);
   let hitPlayer = null, hitHead = false, best = world.dist;
@@ -861,7 +874,7 @@ function shoot() {
     if (ray.intersectBox(body, tmpV)) { const d = tmpV.distanceTo(ray.origin); if (d < best - 0.05) { best = d; hitPlayer = rp; hitHead = false; } }
   }
   const end = ray.at(best, new THREE.Vector3());
-  const from = muzzleWorld();
+  const from = vrOn() && vr.muzzle ? vr.muzzle.getWorldPosition(new THREE.Vector3()) : muzzleWorld();
   spawnTracer(from, end);
   net({ t: 'shot', o: [from.x, from.y, from.z].map(v => +v.toFixed(2)), e: [end.x, end.y, end.z].map(v => +v.toFixed(2)) });
 
@@ -1061,7 +1074,7 @@ function updateRemotes(dt, now) {
     rp.lastPos.copy(rp.renderPos);
     rp.speed += (Math.min(moved, 12) - rp.speed) * Math.min(1, dt * 10);
     animateRemote(rp, dt);
-    rp.root.visible = camera.position.distanceToSquared(rp.renderPos) < (mapBig ? 170 * 170 : 120 * 120);
+    rp.root.visible = camWorld.distanceToSquared(rp.renderPos) < (mapBig ? 170 * 170 : 120 * 120);
     if (rp.tag) { rp.tag.sprite.visible = rp.alive; drawNameTag(rp); }
   }
 }
@@ -1108,7 +1121,7 @@ function animateRemote(rp, dt) {
   // voetstappen van anderen
   if (!air && sp > 2.5 && !crouch) {
     rp.stepT -= dt * sp;
-    if (rp.stepT <= 0) { rp.stepT = 2.6; if (camera.position.distanceToSquared(rp.renderPos) < 35 * 35) sfx.step(rp.renderPos, rp.anim & 2); }
+    if (rp.stepT <= 0) { rp.stepT = 2.6; if (camWorld.distanceToSquared(rp.renderPos) < 35 * 35) sfx.step(rp.renderPos, rp.anim & 2); }
   }
 }
 
@@ -1314,6 +1327,7 @@ function onMessage(m) {
       if (m.id === myId) {
         me.pos.set(...m.pos); me.vel.set(0, 0, 0); me.yaw = m.yaw; me.pitch = 0;
         stopDance();
+        if (vrOn()) vr.turn = m.yaw;
         me.drop = !!m.drop;
         $('dropui').classList.toggle('hidden', !me.drop);
         me.hp = 100; me.alive = true; me.ammo = W.mag; me.reloading = 0;
@@ -1330,7 +1344,7 @@ function onMessage(m) {
       const o = new THREE.Vector3(...m.o), e = new THREE.Vector3(...m.e);
       const col = rp ? new THREE.Color().setHSL(rp.hue / 360, 1, 0.6).multiplyScalar(5) : null;
       spawnTracer(o, e, col);
-      if (o.distanceTo(camera.position) < 150 && now - lastShotSnd > 35) { lastShotSnd = now; sfx.shot(o); }
+      if (o.distanceTo(camWorld) < 150 && now - lastShotSnd > 35) { lastShotSnd = now; sfx.shot(o); }
       burst(e, o.clone().sub(e).normalize(), 6, [5, 2.6, 0.8], 5, 0.25, 12);
       const l = remoteFlashes[remoteFlashIdx++ % remoteFlashes.length];
       l.position.copy(o); l.intensity = 6;
@@ -1576,7 +1590,7 @@ function lockFailed(err) {
   hint.classList.remove('hidden');
 }
 function lockPointer() {
-  if (document.pointerLockElement === canvas) return;
+  if (vrOn() || document.pointerLockElement === canvas) return;
   try {
     // gewone aanvraag werkt in alle browsers; geen extra opties die kunnen falen
     const p = canvas.requestPointerLock();
@@ -1929,12 +1943,124 @@ async function startMatch() {
   }
 }
 
+// ================================================================ VR (WebXR)
+const camWorld = new THREE.Vector3();
+const vr = { gun: null, muzzle: null, hud: null, hudCtx: null, hudTex: null, hudT: 0, turn: 0, snapReady: true, moveX: 0, moveY: 0, haptic: null, prevB: false, grips: [] };
+const vrOn = () => renderer.xr.isPresenting;
+const deadzone = (v) => (Math.abs(v) < 0.15 ? 0 : v);
+function initVR() {
+  if (!navigator.xr) return;
+  navigator.xr.isSessionSupported('immersive-vr').then((ok) => { if (ok) $('vrbtn').classList.remove('hidden'); }).catch(() => {});
+  $('vrbtn').onclick = enterVR;
+  renderer.xr.setReferenceSpaceType('local-floor');
+  renderer.xr.setFramebufferScaleFactor(settings.quality >= 2 ? 1 : 0.8);
+  for (let i = 0; i < 2; i++) {
+    const grip = renderer.xr.getControllerGrip(i);
+    dolly.add(grip);
+    vr.grips.push(grip);
+    grip.addEventListener('connected', (e) => {
+      grip.userData.hand = e.data.handedness;
+      grip.userData.src = e.data;
+      if (e.data.handedness === 'right') attachGun(grip); else attachWrist(grip);
+    });
+    grip.addEventListener('disconnected', () => { grip.clear(); if (vr.gun?.parent === grip) vr.gun = null; });
+  }
+}
+async function enterVR() {
+  initAudio(); setVolume(settings.vol);
+  let session;
+  try {
+    // moet direct in de klik gebeuren, anders weigert de browser
+    session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] });
+  } catch (e) { setStatus(String(e.message || e)); return; }
+  await renderer.xr.setSession(session);
+  session.addEventListener('end', () => {
+    dolly.position.set(0, 0, 0); dolly.rotation.set(0, 0, 0); vr.turn = 0;
+    mouseDown = false; keys.Space = keys.ShiftLeft = false;
+    if (viewModel) viewModel.visible = true;
+    leaveGame();
+  });
+  vr.turn = me.yaw;
+  if (!started) await startMatch(); else enterGame();
+}
+function attachGun(grip) {
+  const g = weaponTemplate.clone(true);
+  applySkin(g, profile.skin, settings.hue);
+  // het handvat van het geweer in je hand
+  g.position.set(0, 0.07, -0.1);
+  g.rotation.x = -0.25;
+  grip.add(g);
+  vr.gun = g;
+  vr.muzzle = g.getObjectByName('MuzzlePoint') || g;
+  vr.haptic = (strength, ms) => { try { grip.userData.src?.gamepad?.hapticActuators?.[0]?.pulse(strength, ms); } catch {} };
+}
+function attachWrist(grip) {
+  // klein schermpje op je pols met HP, munitie en kills
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+  vr.hudCtx = c.getContext('2d');
+  vr.hudTex = new THREE.CanvasTexture(c); vr.hudTex.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.07), new THREE.MeshBasicMaterial({ map: vr.hudTex, transparent: true, toneMapped: false }));
+  m.position.set(0, 0.03, 0.05); m.rotation.x = -Math.PI / 2.4;
+  grip.add(m);
+  const hand = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 0.1), new THREE.MeshStandardMaterial({ color: 0x222830, roughness: 0.6 }));
+  grip.add(hand);
+  vr.hud = m;
+}
+function updateWristHud(t) {
+  if (!vr.hudCtx || t - vr.hudT < 0.2) return;
+  vr.hudT = t;
+  const g = vr.hudCtx, mine = playerInfo.get(myId);
+  g.clearRect(0, 0, 256, 128);
+  g.fillStyle = 'rgba(8,10,14,0.8)'; g.fillRect(0, 0, 256, 128);
+  g.font = 'bold 44px Segoe UI, sans-serif';
+  g.fillStyle = me.hp <= 35 ? '#ff5a4a' : '#ffffff'; g.fillText(`${Math.max(0, me.hp)}`, 14, 52);
+  g.fillStyle = '#ffd34d'; g.textAlign = 'right'; g.fillText(me.reloading > 0 ? '…' : `${me.ammo}`, 242, 52); g.textAlign = 'left';
+  g.font = 'bold 22px Segoe UI, sans-serif'; g.fillStyle = '#9fb0c2';
+  g.fillText(`HP`, 14, 82); g.textAlign = 'right'; g.fillText(tr('kill').toUpperCase() + `: ${mine?.kills ?? 0}`, 242, 82); g.textAlign = 'left';
+  g.fillStyle = me.alive ? '#2ee6ff' : '#ff5a4a';
+  g.fillText(me.alive ? (mapNames[currentMap] || '') : tr('eliminated'), 14, 115);
+  vr.hudTex.needsUpdate = true;
+}
+// knoppen en sticks van de controllers uitlezen
+function pollVR(dt) {
+  const session = renderer.xr.getSession(); if (!session) return;
+  vr.moveX = vr.moveY = 0;
+  for (const src of session.inputSources) {
+    const gp = src.gamepad; if (!gp) continue;
+    const ax = gp.axes.length >= 4 ? [gp.axes[2], gp.axes[3]] : [gp.axes[0] || 0, gp.axes[1] || 0];
+    const b = (i) => !!gp.buttons[i]?.pressed;
+    if (src.handedness === 'left') {
+      vr.moveX = deadzone(ax[0]); vr.moveY = deadzone(ax[1]);
+      keys.ShiftLeft = b(3); // stick indrukken = sprinten
+    } else if (src.handedness === 'right') {
+      mouseDown = b(0);           // trekker = schieten
+      keys.Space = b(4);          // A = springen
+      if (b(5) && !vr.prevB) startReload(); // B = herladen
+      vr.prevB = b(5);
+      // stick links/rechts = draaien in stapjes (prettiger dan vloeiend draaien)
+      if (Math.abs(ax[0]) > 0.7) { if (vr.snapReady) { vr.turn -= Math.sign(ax[0]) * Math.PI / 6; vr.snapReady = false; } }
+      else if (Math.abs(ax[0]) < 0.3) vr.snapReady = true;
+    }
+  }
+  keys.KeyW = vr.moveY < -0.3; keys.KeyS = vr.moveY > 0.3; keys.KeyD = vr.moveX > 0.3; keys.KeyA = vr.moveX < -0.3;
+}
+const _vd = new THREE.Vector3();
+function vrCamera() {
+  dolly.position.copy(me.pos);
+  dolly.rotation.set(0, vr.turn, 0);
+  // jouw kijkrichting (van de headset) gebruiken voor lopen en voor wat anderen zien
+  renderer.xr.getCamera().getWorldDirection(_vd);
+  me.yaw = Math.atan2(-_vd.x, -_vd.z);
+  me.pitch = Math.asin(Math.max(-1, Math.min(1, _vd.y)));
+  if (viewModel) viewModel.visible = false;
+  if (vr.gun) vr.gun.visible = me.alive;
+}
+
 // ================================================================ game loop
 const timer = new THREE.Timer();
 timer.connect(document);
 let sendT = 0, fpsT = 0, frames = 0, menuCamT = 0;
 function loop(time) {
-  requestAnimationFrame(loop);
   timer.update(time);
   const dt = Math.min(timer.getDelta(), 0.05);
   const now = performance.now();
@@ -1945,10 +2071,11 @@ function loop(time) {
     const steps = Math.ceil(dt / (1 / 120));
     for (let i = 0; i < steps; i++) physics(dt / steps);
   }
+  if (vrOn()) pollVR(dt);
   if (started) updateWeapon(dt);
 
   // camera
-  if (started && me.alive && me.dance) {
+  if (vrOn()) { vrCamera(); } else   if (started && me.alive && me.dance) {
     // derde persoon: draai met de muis rond je eigen personage
     const d = 3.8;
     camera.position.set(me.pos.x + Math.sin(me.yaw) * d, me.pos.y + 1.6 - me.pitch * 2.2, me.pos.z + Math.cos(me.yaw) * d);
@@ -1987,19 +2114,20 @@ function loop(time) {
     camera.position.set(Math.sin(menuCamT) * rr, mapBig ? 30 : currentMap === 'city' ? 26 : 14, Math.cos(menuCamT) * rr);
     camera.lookAt(0, 2, 0);
   }
-  if (camShake > 0) {
+  if (camShake > 0 && !vrOn()) {
     camera.rotation.x += (Math.random() - 0.5) * camShake * 0.03;
     camera.rotation.y += (Math.random() - 0.5) * camShake * 0.03;
     camShake = Math.max(0, camShake - dt * 3);
   }
   const targetFov = me.ads > 0.01 ? THREE.MathUtils.lerp(BASE_FOV, ADS_FOV, me.ads) : (vmState.sprint > 0.1 ? THREE.MathUtils.lerp(BASE_FOV, SPRINT_FOV, vmState.sprint) : BASE_FOV);
-  if (Math.abs(camera.fov - targetFov) > 0.01) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 16); camera.updateProjectionMatrix(); }
+  if (!vrOn() && Math.abs(camera.fov - targetFov) > 0.01) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 16); camera.updateProjectionMatrix(); }
 
   updateViewModel(dt, t);
   if (menuOpen()) updateLobby(dt, t);
   updateRemotes(dt, now);
   updateParticles(dt);
   updateTracers(dt);
+  camera.getWorldPosition(camWorld);
   updateListener(camera);
 
   // HUD timers
@@ -2019,15 +2147,16 @@ function loop(time) {
     net({ t: 's', p: [+me.pos.x.toFixed(3), +me.pos.y.toFixed(3), +me.pos.z.toFixed(3)], y: +me.yaw.toFixed(3), x: +me.pitch.toFixed(3), a: anim });
   }
 
-  sky.position.copy(camera.position);
+  sky.position.copy(camWorld);
   if (mapBig) {
-    const sx = Math.round(camera.position.x / 4) * 4, sz = Math.round(camera.position.z / 4) * 4;
+    const sx = Math.round(camWorld.x / 4) * 4, sz = Math.round(camWorld.z / 4) * 4;
     sun.target.position.set(sx, 0, sz);
     sun.position.copy(sunDir).multiplyScalar(120).add(sun.target.position);
   } else if (sun.target.position.lengthSq() > 0) { sun.target.position.set(0, 0, 0); sun.position.copy(sunDir).multiplyScalar(80); }
   skyMat.uniforms.time.value = t;
   tickSkins(t);
-  composer.render(dt);
+  if (vrOn()) { updateWristHud(t); renderer.render(scene, camera); } // geen post-effecten in VR (te zwaar + werkt niet met 2 ogen)
+  else composer.render(dt);
 
   frames++; fpsT += dt;
   if (fpsT > 0.5) { $('fps').textContent = `${Math.round(frames / fpsT)} FPS`; frames = 0; fpsT = 0; }
@@ -2059,7 +2188,8 @@ function loop(time) {
     preloadMaps();
     window.__dbg = { scene, renderer, sun, sky, camera, me, get bloom() { return bloomPass; }, remotes, setMap };
     $('loading').classList.add('hidden');
-    loop();
+    renderer.setAnimationLoop(loop);
+    initVR();
   } catch (err) {
     console.error(err);
     $('loadtext').textContent = 'Fout bij laden: ' + err.message;

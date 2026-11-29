@@ -57,6 +57,14 @@ Eerste tot 25 kills wint, daarna start automatisch een nieuwe ronde op de volgen
 ## Maps
 Neon Arena, Haven (dokken bij zonsondergang), Ruines (woestijntempel), Nachtstad (neon stad in de nacht) en **Groendal**: een enorme map van 400 x 400 m met heuvels, bos, een dorp met huizen waar je in kunt, een kerk, supermarkt, tankstation, boerderij en een meer. Op Groendal spring je uit de lucht. Klik in de lobby op de map om zelf te kiezen; na elke ronde gaat het spel naar de volgende.
 
+## VR
+Met een VR-bril (bijv. Meta Quest) open je **https://funfactory5.github.io/neon-arena/** in de browser van de bril en druk je op **🥽 VR**. PC-VR werkt in Chrome of Edge.
+- Om je heen kijken: gewoon je hoofd draaien.
+- Het geweer zit in je **rechterhand**; je richt door je hand te bewegen en schiet met de **trekker**. De controller trilt bij elk schot.
+- **Linker stick** lopen (stick indrukken = sprinten), **rechter stick** links/rechts = draaien in stapjes.
+- **A** springen, **B** herladen.
+- Op je **linkerpols** zit een schermpje met HP, munitie en kills.
+
 ## Bots, dansjes, accounts en talen
 - **Bots**: kies in de lobby 3, 6 of 10 bots en hoe moeilijk ze zijn. Ze lopen rond, zoeken je op en schieten terug.
 - **Dansjes**: houd **B** ingedrukt, beweeg de muis naar een dansje en laat B los. Lopen of schieten stopt het dansen.

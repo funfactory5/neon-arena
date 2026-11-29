@@ -64,3 +64,7 @@ button.mapcard:hover { transform: translateY(-2px); border-color: var(--accent);
 #partylabels div { position: absolute; transform: translate(-50%, -100%); padding: 3px 10px; border-radius: 6px; background: rgba(8,10,14,.75); font-size: 13px; font-weight: 800; white-space: nowrap; }
 #partylabels div small { display: block; text-align: center; font-size: 10px; color: #5dff9a; }
 .botrow .seg button { padding: 7px 8px; }
+
+/* VR-knop */
+#vrbtn { display: block; margin: 0 0 10px auto; padding: 10px 22px; font-family: inherit; font-size: 18px; font-weight: 900; letter-spacing: 2px; color: #04131a; background: linear-gradient(180deg, #7ff0ff, #2ec4ff); border: none; border-radius: 10px; cursor: pointer; box-shadow: 0 6px 24px rgba(46,200,255,.45); }
+#vrbtn.hidden { display: none; }
