@@ -58,8 +58,8 @@ Deel de `https://...trycloudflare.com` link die verschijnt.
 Eerste tot 25 kills wint, daarna start automatisch een nieuwe ronde op de volgende map. Headshots doen veel meer schade.
 
 ## Loot, wapens en heals
-Je begint met een pistool. Op de map liggen wapens, heals en kogels, en er staan gouden **kisten** (E = openen) met betere spullen. Wie doodgaat laat al zijn spullen vallen.
-- **Wapens**: pistool, SMG, aanvalsgeweer, shotgun en sluipschuttersgeweer (met vizier). Elk wapen bestaat in 5 zeldzaamheden: grijs, groen, blauw, paars en goud. Hoe zeldzamer, hoe meer schade en hoe sneller herladen.
+Je begint met een **scopegeweer** (rechter muis = door de scope kijken, 4x zoom) en een pistool. Op de map liggen wapens, heals en kogels, en er staan gouden **kisten** (E = openen) met betere spullen. Wie doodgaat laat al zijn spullen vallen.
+- **Wapens**: pistool, SMG, aanvalsgeweer, scopegeweer, shotgun en sluipschuttersgeweer (met vizier). Elk wapen bestaat in 5 zeldzaamheden: grijs, groen, blauw, paars en goud. Hoe zeldzamer, hoe meer schade en hoe sneller herladen.
 - **Kogels**: licht (pistool, SMG), middel (geweer), hagel (shotgun) en zwaar (sniper).
 - **Heals**: verband (+15 HP tot 75), EHBO-kit (helemaal vol), klein schild (+25 schild tot 50) en schilddrank (+50 schild tot 100). Kies het vakje en klik om het te gebruiken; je loopt dan langzamer en schade onderbreekt het.
 - **Inventory**: 5 vakjes. Is alles vol, dan wissel je wat je vasthoudt met wat je oppakt.

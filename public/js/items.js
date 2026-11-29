@@ -12,6 +12,7 @@ export const WEAPONS = {
   smg:     { dmg: 15, head: 1.75, rate: 0.068, auto: true,  mag: 30, reload: 1.9, spread: 0.024, ads: 0.012, pellets: 1, range: 140, ammo: 'light',  recoil: 0.008, fov: 60, name: 'Hornet SMG' },
   ar:      { dmg: 22, head: 2.2, rate: 0.095, auto: true,  mag: 30, reload: 1.6, spread: 0.012, ads: 0.0012, pellets: 1, range: 250, ammo: 'medium', recoil: 0.013, fov: 52, name: 'VX-9 Pulse Rifle' },
   shotgun: { dmg: 10, head: 1.6, rate: 0.9,   auto: false, mag: 5,  reload: 2.6, spread: 0.075, ads: 0.055, pellets: 9, range: 45,  ammo: 'shells', recoil: 0.06,  fov: 64, name: 'Breaker Pump' },
+  sar:     { dmg: 24, head: 2.0, rate: 0.16,  auto: true,  mag: 20, reload: 2.0, spread: 0.014, ads: 0.0004, pellets: 1, range: 320, ammo: 'medium', recoil: 0.015, fov: 30, name: 'Hawk Scoped Rifle', scope: true },
   sniper:  { dmg: 100, head: 2.0, rate: 1.5,  auto: false, mag: 4,  reload: 2.4, spread: 0.06,  ads: 0.0,   pellets: 1, range: 420, ammo: 'heavy',  recoil: 0.08,  fov: 20, name: 'Longshot .50', scope: true },
 };
 export const WEAPON_IDS = Object.keys(WEAPONS);
@@ -29,7 +30,7 @@ export const AMMO = { light: { give: 36, color: '#9fd4ff' }, medium: { give: 30,
 export const AMMO_IDS = Object.keys(AMMO);
 export const MAX_SHIELD = 100;
 export const SLOTS = 5;
-export const START_AMMO = { light: 48, medium: 0, shells: 0, heavy: 0 };
+export const START_AMMO = { light: 32, medium: 90, shells: 0, heavy: 0 };
 
 const pickW = (w) => { let s = 0; for (const v of w) s += v; let r = Math.random() * s; for (let i = 0; i < w.length; i++) { r -= w[i]; if (r < 0) return i; } return 0; };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -94,7 +95,8 @@ export function createLoot({ emit, sendTo }) {
 
   function sendInv(p) { if (!p.bot) sendTo(p, { t: 'inv', inv: p.inv, sel: p.sel, sh: p.sh, hp: p.hp }); }
   function initPlayer(p) {
-    p.inv = [{ k: 'w', t: 'pistol', r: 0, n: 1 }, null, null, null, null];
+    // start: geweer met scope (groen) + pistool
+    p.inv = [{ k: 'w', t: 'sar', r: 1, n: 1 }, { k: 'w', t: 'pistol', r: 0, n: 1 }, null, null, null];
     p.sel = 0; p.sh = 0; p.use = null;
     sendInv(p);
   }

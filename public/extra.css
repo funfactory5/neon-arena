@@ -100,3 +100,5 @@ button.mapcard:hover { transform: translateY(-2px); border-color: var(--accent);
 #scope::before, #scope::after { content: ''; position: absolute; background: rgba(0, 0, 0, .85); }
 #scope::before { left: 50%; top: 16vh; height: 68vh; width: 1.5px; }
 #scope::after { top: 50%; left: calc(50% - 34vh); width: 68vh; height: 1.5px; }
+
+#scope i { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 6px #ff3b30; }

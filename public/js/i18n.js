@@ -145,6 +145,7 @@ const D = {
   lr0: ['Gewoon', 'Common', 'Gewöhnlich', 'Común'], lr1: ['Ongewoon', 'Uncommon', 'Ungewöhnlich', 'Poco común'], lr2: ['Zeldzaam', 'Rare', 'Selten', 'Raro'],
   lr3: ['Episch', 'Epic', 'Episch', 'Épico'], lr4: ['Legendarisch', 'Legendary', 'Legendär', 'Legendario'],
   w_pistol: ['Pistool', 'Pistol', 'Pistole', 'Pistola'], w_smg: ['SMG', 'SMG', 'MP', 'Subfusil'], w_ar: ['Aanvalsgeweer', 'Assault Rifle', 'Sturmgewehr', 'Fusil de asalto'],
+  w_sar: ['Scopegeweer', 'Scoped Rifle', 'Zielfernrohrgewehr', 'Fusil con mira'],
   w_shotgun: ['Shotgun', 'Shotgun', 'Schrotflinte', 'Escopeta'], w_sniper: ['Sluipschuttersgeweer', 'Sniper Rifle', 'Scharfschützengewehr', 'Rifle de francotirador'],
   h_bandage: ['Verband', 'Bandage', 'Verband', 'Venda'], h_medkit: ['EHBO-kit', 'Medkit', 'Medikit', 'Botiquín'],
   h_shield: ['Klein schild', 'Small Shield', 'Kleiner Schild', 'Escudo pequeño'], h_bigshield: ['Schilddrank', 'Shield Potion', 'Schildtrank', 'Poción de escudo'],

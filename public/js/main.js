@@ -2072,7 +2072,7 @@ const GUN_SHAPES = {
     ['', 'T', 0, -0.07, 0.06, 0.034, 0.1, 0.05, 0.3], ['Magazine', 'P', 0, -0.05, -0.04, 0.034, 0.06, 0.08],
     ['', 'M', 0.04, 0.04, 0.02, 0.03, 0.012, 0.012], ['', 'A', 0.028, 0.02, -0.1, 0.003, 0.02, 0.24, 0, 1]] },
 };
-const GUN_SIGHT = { ar: 0.115, pistol: 0.072, smg: 0.08, shotgun: 0.075, sniper: 0.11 };
+const GUN_SIGHT = { sar: 0.125, ar: 0.115, pistol: 0.072, smg: 0.08, shotgun: 0.075, sniper: 0.11 };
 // zijaanzicht van het Blender-geweer voor het icoontje: [vooruit, omhoog, lengte, hoogte]
 const AR_ICON = [[0.04, 0, 0.36, 0.085], [0.31, 0, 0.22, 0.072], [0.5, 0.005, 0.36, 0.022], [0.67, 0.005, 0.07, 0.038], [0.1, -0.1, 0.07, 0.14],
   [-0.07, -0.085, 0.048, 0.11], [-0.2, 0, 0.12, 0.04], [-0.3, -0.012, 0.12, 0.1], [0.02, 0.085, 0.07, 0.02], [0.06, 0.1, 0.04, 0.022]];
@@ -2087,10 +2087,27 @@ function gunMat(k) {
   return gunMats[n];
 }
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+// scope bovenop het Blender-geweer (in plaats van het rode-stip vizier)
+const SCOPE_PARTS = [
+  ['', 'P', 0, 0.128, -0.05, 0.046, 0.046, 0.3], ['', 'M', 0, 0.128, 0.11, 0.054, 0.054, 0.04], ['', 'M', 0, 0.128, -0.215, 0.058, 0.058, 0.05],
+  ['', 'M', 0, 0.092, 0.03, 0.03, 0.03, 0.025], ['', 'M', 0, 0.092, -0.13, 0.03, 0.03, 0.025],
+  ['', 'L', 0, 0.128, 0.131, 0.04, 0.04, 0.004], ['', 'L', 0, 0.128, -0.241, 0.046, 0.046, 0.004], ['', 'A', 0.024, 0.128, -0.05, 0.003, 0.012, 0.12, 0, 1]];
 function buildGun(type) {
+  if (type === 'sar') {
+    const g = weaponTemplate.clone(true);
+    for (const n of ['Sight', 'SightLens']) { const o = g.getObjectByName(n); o?.parent?.remove(o); }
+    addParts(g, SCOPE_PARTS);
+    return g;
+  }
   if (type === 'ar' || !GUN_SHAPES[type]) return weaponTemplate.clone(true);
-  const sh = GUN_SHAPES[type], g = new THREE.Group(), groups = {};
-  for (const [name, mk, cx, cy, cz, sx, sy, sz, rx = 0, mir] of sh.parts) {
+  const sh = GUN_SHAPES[type], g = new THREE.Group();
+  addParts(g, sh.parts);
+  const mz = new THREE.Object3D(); mz.name = 'MuzzlePoint'; mz.position.set(...sh.muzzle); g.add(mz);
+  return g;
+}
+function addParts(g, parts) {
+  const groups = {};
+  for (const [name, mk, cx, cy, cz, sx, sy, sz, rx = 0, mir] of parts) {
     for (const s of mir ? [1, -1] : [1]) {
       const m = new THREE.Mesh(boxGeo, gunMat(mk));
       m.scale.set(sx, sy, sz); m.position.set(cx * s, cy, cz); m.rotation.x = rx;
@@ -2101,8 +2118,6 @@ function buildGun(type) {
       } else g.add(m);
     }
   }
-  const mz = new THREE.Object3D(); mz.name = 'MuzzlePoint'; mz.position.set(...sh.muzzle); g.add(mz);
-  return g;
 }
 const itemMat = (c, e = 0, ei = 0) => new THREE.MeshStandardMaterial({ color: c, emissive: e, emissiveIntensity: ei, roughness: 0.5, metalness: 0.1 });
 const HG = {
@@ -2151,7 +2166,7 @@ function buildChest() {
 const iconCache = {};
 function gunIcon(t) {
   if (iconCache[t]) return iconCache[t];
-  const boxes = t === 'ar' ? AR_ICON.map((b) => [...b, 0]) : GUN_SHAPES[t].parts.filter((p) => p[1] !== 'L').map((p) => [-p[4], p[3], p[7], p[6], p[8] || 0]);
+  const boxes = t === 'ar' ? AR_ICON.map((b) => [...b, 0]) : t === 'sar' ? [...AR_ICON.slice(0, 8).map((b) => [...b, 0]), [0.05, 0.128, 0.3, 0.046, 0], [-0.03, 0.092, 0.025, 0.03, 0], [0.13, 0.092, 0.025, 0.03, 0]] : GUN_SHAPES[t].parts.filter((p) => p[1] !== 'L').map((p) => [-p[4], p[3], p[7], p[6], p[8] || 0]);
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   for (const [f, u, l, h] of boxes) { x0 = Math.min(x0, f - l / 2); x1 = Math.max(x1, f + l / 2); y0 = Math.min(y0, -u - h / 2); y1 = Math.max(y1, -u + h / 2); }
   const pad = 0.02;
