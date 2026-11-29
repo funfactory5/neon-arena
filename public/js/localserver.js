@@ -51,6 +51,7 @@ export async function createLocalServer() {
     if (MAPS[currentMap].big && !p.bot) {
       const h = MAPS[currentMap].half * 0.75;
       p.pos = [(Math.random() * 2 - 1) * h, 110, (Math.random() * 2 - 1) * h]; drop = true;
+      p.dropping = Date.now() + 45000; // tot je landt
     } else {
       p.pos = pickSpawn();
       if (p.bot) {
@@ -67,7 +68,8 @@ export async function createLocalServer() {
   }
   function applyHit(p, v, head, n = 1) {
     if (!v || !v.alive || v === p || matchOver || Date.now() < v.protectedUntil) return;
-    const dmg = p.bot ? (head ? DMG_HEAD : DMG_BODY) : hitDamage(loot.weapon(p), head, n);
+    if (p.bot && v.dropping > Date.now()) return;
+    const dmg = p.bot ? Math.round((head ? DMG_HEAD : DMG_BODY) * (DIFF[config.diff]?.dmg ?? 1)) : hitDamage(loot.weapon(p), head, n);
     if (!dmg) return;
     loot.hurt(v, dmg);
     emit({ t: 'dmg', target: v.id, by: p.id, hp: v.hp, sh: v.sh, amount: dmg, head, from: p.pos });
@@ -173,7 +175,7 @@ export async function createLocalServer() {
           spawn(p); syncBots();
           break;
         }
-        case 's': if (me && me.alive && Array.isArray(m.p)) { me.pos = m.p.slice(0, 3).map(Number); me.yaw = +m.y || 0; me.pitch = +m.x || 0; me.anim = m.a | 0; } break;
+        case 's': if (me && me.alive && Array.isArray(m.p)) { me.pos = m.p.slice(0, 3).map(Number); me.yaw = +m.y || 0; me.pitch = +m.x || 0; me.anim = m.a | 0; if (me.dropping && !(me.anim & 8)) me.dropping = 0; } break;
         case 'shot': if (me && me.alive) emit({ t: 'shot', id: me.id, o: m.o, e: m.e, w: m.w }, me); break;
         case 'hit': {
           if (!me || !me.alive) return;

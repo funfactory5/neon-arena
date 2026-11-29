@@ -6,9 +6,9 @@ const OUTFITS = ['default', 'woestijn', 'bos', 'arctisch', 'stad', 'kobalt', 'ro
 const SKINS = ['default', 'woestijn', 'bos', 'sneeuw', 'nacht', 'kobalt', 'bloed', 'jade', 'amethist'];
 // moeilijkheid: reactietijd (s), tijd tussen schoten (s), basis-trefkans, kans op headshot, zichtafstand-factor
 export const DIFF = [
-  { name: 'Makkelijk', react: 0.7, fire: 0.38, hit: 0.16, head: 0.05, sight: 0.7 },
-  { name: 'Normaal', react: 0.4, fire: 0.24, hit: 0.27, head: 0.1, sight: 1.0 },
-  { name: 'Moeilijk', react: 0.22, fire: 0.15, hit: 0.4, head: 0.18, sight: 1.25 },
+  { name: 'Makkelijk', react: 1.2, fire: 0.6, hit: 0.07, head: 0.02, sight: 0.5, dmg: 0.5 },
+  { name: 'Normaal', react: 0.4, fire: 0.24, hit: 0.27, head: 0.1, sight: 1.0, dmg: 1 },
+  { name: 'Moeilijk', react: 0.22, fire: 0.15, hit: 0.4, head: 0.18, sight: 1.25, dmg: 1 },
 ];
 
 // ------------------------------------------------------------------ wereld (per map)
@@ -175,7 +175,7 @@ export function tickBot(b, dt, ctx) {
     ai.think = players.size > 30 ? 0.5 + Math.random() * 0.3 : 0.3;
     const near = [];
     for (const p of players.values()) {
-      if (p === b || !p.alive || !p.joined) continue;
+      if (p === b || !p.alive || !p.joined || p.dropping > now) continue; // wie nog uit de lucht valt laten ze met rust
       const d = Math.hypot(p.pos[0] - b.pos[0], p.pos[1] - b.pos[1], p.pos[2] - b.pos[2]);
       if (d < sight) near.push([d, p]);
     }
@@ -188,7 +188,8 @@ export function tickBot(b, dt, ctx) {
 
   const t = ai.target;
   let moveX = 0, moveZ = 0, speed = 5.2, anim = 0;
-  if (t && t.alive) {
+  if (t && (!t.alive || t.dropping > now)) ai.target = null;
+  if (t && t.alive && !(t.dropping > now)) {
     const dx = t.pos[0] - b.pos[0], dz = t.pos[2] - b.pos[2], dist = Math.hypot(dx, dz);
     // richten
     const wantYaw = Math.atan2(-dx, -dz);

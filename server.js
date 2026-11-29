@@ -216,6 +216,7 @@ function spawn(p) {
     const h = MAPS[currentMap].half * 0.75;
     p.pos = [(Math.random() * 2 - 1) * h, 110, (Math.random() * 2 - 1) * h];
     drop = true;
+    p.dropping = Date.now() + 45000; // tot je landt
   } else {
     p.pos = pickSpawn();
     if (p.bot) {
@@ -237,7 +238,8 @@ function sanitize(str, max) {
 // schade (gebruikt door spelers en bots)
 function applyHit(p, v, head, n = 1) {
   if (!v || !v.alive || v === p || matchOver || Date.now() < v.protectedUntil) return;
-  const dmg = p.bot ? (head ? DMG_HEAD : DMG_BODY) : hitDamage(loot.weapon(p), head, n);
+  if (p.bot && v.dropping > Date.now()) return;
+    const dmg = p.bot ? Math.round((head ? DMG_HEAD : DMG_BODY) * (DIFF[config.diff]?.dmg ?? 1)) : hitDamage(loot.weapon(p), head, n);
   if (!dmg) return;
   loot.hurt(v, dmg);
   broadcast({ t: 'dmg', target: v.id, by: p.id, hp: v.hp, sh: v.sh, amount: dmg, head, from: p.pos });
@@ -287,6 +289,7 @@ wss.on('connection', (ws) => {
         if (p.alive) {
           p.pos = m.p.slice(0, 3).map(Number);
           p.yaw = +m.y || 0; p.pitch = +m.x || 0; p.anim = m.a | 0;
+          if (p.dropping && !(p.anim & 8)) p.dropping = 0; // geland
         }
         break;
       }
