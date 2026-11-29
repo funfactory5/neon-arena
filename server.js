@@ -95,7 +95,7 @@ async function api(url, body) {
   }
   if (url === '/api/config') {
     if (body.map && MAPS[body.map]) chooseMap(body.map, sanitize(body.by, 16));
-    if (Number.isFinite(body.bots)) config.bots = Math.max(0, Math.min(12, body.bots | 0));
+    if (Number.isFinite(body.bots)) config.bots = Math.max(0, Math.min(80, body.bots | 0));
     if (Number.isFinite(body.diff)) config.diff = Math.max(0, Math.min(2, body.diff | 0));
     syncBots();
     return info();

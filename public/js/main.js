@@ -13,6 +13,7 @@ import { initAudio, sfx, updateListener, setVolume } from './audio.js';
 import { initLoot, applySkin, applyOutfit, untrackSkin, tickSkins, reward, profile, EMOTES, EMOTE_IDS, ownedEmotes, setSaveHook, replaceProfile } from './loot.js';
 import { t as tr, applyI18n, lang, LANGS, setLang } from './i18n.js';
 import { createLocalServer } from './localserver.js';
+import { createParty } from './party.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -453,8 +454,9 @@ function showLook(outfit, wrap) {
 }
 function updateLobby(dt, t) {
   if (!lobby.char) return;
+  updatePartyLobby(t);
   // personage rechts in beeld, ongeacht schermformaat
-  const D = 7.2;
+  const D = 7.2 + Math.min(partyChars.size, 4) * 1.1;
   const halfW = Math.tan(THREE.MathUtils.degToRad(lobbyCam.fov / 2)) * D * lobbyCam.aspect;
   const off = halfW * (lobbyCam.aspect > 1.3 ? 0.42 : 0.3);
   lobbyCam.position.set(-off, 1.3, D);
@@ -1058,6 +1060,7 @@ function updateRemotes(dt, now) {
     rp.lastPos.copy(rp.renderPos);
     rp.speed += (Math.min(moved, 12) - rp.speed) * Math.min(1, dt * 10);
     animateRemote(rp, dt);
+    rp.root.visible = camera.position.distanceToSquared(rp.renderPos) < (mapBig ? 170 * 170 : 120 * 120);
     if (rp.tag) { rp.tag.sprite.visible = rp.alive; drawNameTag(rp); }
   }
 }
@@ -1104,7 +1107,7 @@ function animateRemote(rp, dt) {
   // voetstappen van anderen
   if (!air && sp > 2.5 && !crouch) {
     rp.stepT -= dt * sp;
-    if (rp.stepT <= 0) { rp.stepT = 2.6; sfx.step(rp.renderPos, rp.anim & 2); }
+    if (rp.stepT <= 0) { rp.stepT = 2.6; if (camera.position.distanceToSquared(rp.renderPos) < 35 * 35) sfx.step(rp.renderPos, rp.anim & 2); }
   }
 }
 
@@ -1246,9 +1249,14 @@ function net(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
 
 function connect() {
   return new Promise((resolve, reject) => {
+    if (party.role === 'guest') {
+      ws = { readyState: 1, send: (str) => party.sendGame(JSON.parse(str)) };
+      connected = true; net({ t: 'join', name: settings.name, hue: settings.hue, skin: profile.skin, outfit: profile.outfit });
+      resolve(); return;
+    }
     if (local) {
-      ws = { readyState: 1, send: (str) => local.receive(JSON.parse(str)) };
-      local.onMessage(onMessage);
+      local.connect('me', (m) => setTimeout(() => onMessage(m), 0));
+      ws = { readyState: 1, send: (str) => local.receive('me', JSON.parse(str)) };
       connected = true; net({ t: 'join', name: settings.name, hue: settings.hue, skin: profile.skin, outfit: profile.outfit });
       resolve(); return;
     }
@@ -1321,7 +1329,7 @@ function onMessage(m) {
       const o = new THREE.Vector3(...m.o), e = new THREE.Vector3(...m.e);
       const col = rp ? new THREE.Color().setHSL(rp.hue / 360, 1, 0.6).multiplyScalar(5) : null;
       spawnTracer(o, e, col);
-      sfx.shot(o);
+      if (o.distanceTo(camera.position) < 150 && now - lastShotSnd > 35) { lastShotSnd = now; sfx.shot(o); }
       burst(e, o.clone().sub(e).normalize(), 6, [5, 2.6, 0.8], 5, 0.25, 12);
       const l = remoteFlashes[remoteFlashIdx++ % remoteFlashes.length];
       l.position.copy(o); l.intensity = 6;
@@ -1394,7 +1402,7 @@ function onMessage(m) {
   }
 }
 
-let deadT = 0, killerId = 0, camShake = 0;
+let deadT = 0, killerId = 0, camShake = 0, lastShotSnd = 0;
 
 // ================================================================ HUD
 const crosshairEl = $('crosshair');
@@ -1601,6 +1609,128 @@ async function postApi(url, body) {
   } catch { return { error: '?' }; }
 }
 
+// ================================================================ party / publieke lobby
+let myReady = false;
+const party = createParty({
+  onParty: (st) => renderParty(st),
+  onGame: (m) => onMessage(m),
+  onStart: () => { if (!started) startMatch(); },
+  onClosed: (why) => {
+    $('partymsg').textContent = tr(why === 'full' ? 'partyFull' : 'hostLeft');
+    myReady = false;
+    if (started) { setStatus(tr('hostLeft')); setTimeout(() => location.reload(), 2500); }
+  },
+});
+const myLook = () => ({ name: $('name').value.trim() || settings.name || 'Speler', outfit: profile.outfit, skin: profile.skin, hue: settings.hue });
+function updatePlayBtn() {
+  if (started) return;
+  const st = party.state;
+  $('play').textContent = st.role === 'guest' && !st.inMatch ? (myReady ? tr('waitHost') : tr('ready')) : st.role === 'host' ? tr('start') : tr('ready');
+  $('play').classList.toggle('waiting', st.role === 'guest' && myReady && !st.inMatch);
+}
+function renderParty(st) {
+  $('partybox').classList.toggle('hidden', !local);
+  $('partycode').textContent = st.role ? (st.isPublic ? '🌍' : st.code) : '';
+  $('partycopy').classList.toggle('hidden', !(st.role === 'host' && !st.isPublic));
+  $('partyactions').classList.toggle('hidden', !!st.role || started);
+  $('publicplay').classList.toggle('hidden', !!st.role || started);
+  $('partyleave').classList.toggle('hidden', !st.role || started);
+  $('partymembers').innerHTML = (st.members || []).map((m) => `<div><i style="background:hsl(${m.hue},100%,55%)"></i>${esc(m.name)}
+    <small class="${m.host || m.ready ? 'ok' : ''}">${m.host ? tr('hostTag') : m.ready ? tr('readyTag') : tr('waitTag')}</small></div>`).join('');
+  const guest = st.role === 'guest';
+  $('mapcard').disabled = guest;
+  for (const b of document.querySelectorAll('#botcount button, #botdiff button')) b.disabled = guest;
+  if (guest) {
+    if (!started && st.map && st.map !== currentMap) setMap(st.map);
+    $('lobbymap').textContent = mapNames[st.map] || st.map || '…';
+    $('lobbyplayers').textContent = tr('hostChooses');
+  }
+  if (!st.role) refreshInfo();
+  updatePartyChars(st.role ? st.members.filter((m) => m.pid !== (party.role === 'host' ? 'host' : party.peerId) && m.name !== myLook().name) : []);
+  updatePlayBtn();
+}
+function initPartyUI() {
+  const busy = (t) => { $('partymsg').textContent = t; };
+  $('partycreate').onclick = async () => {
+    busy(tr('connectingP'));
+    try { await party.create(local, myLook()); party.setMap(currentMap); busy(''); }
+    catch { busy(tr('netError')); }
+  };
+  const join = async () => {
+    const code = $('partyjoincode').value.trim().toUpperCase();
+    if (code.length < 4) return;
+    busy(tr('connectingP')); myReady = false;
+    try { await party.join(code, myLook()); busy(''); }
+    catch (e) { busy(e && e.type === 'peer-unavailable' ? tr('partyNotFound') : tr('netError')); }
+  };
+  $('partyjoin').onclick = join;
+  $('partyjoincode').onkeydown = (e) => { if (e.code === 'Enter') join(); };
+  $('partyleave').onclick = () => { party.leave(); myReady = false; busy(''); };
+  $('partycopy').onclick = async () => {
+    const link = `${location.origin}${location.pathname}?party=${party.state.code}`;
+    try { await navigator.clipboard.writeText(link); busy(tr('copied')); } catch { busy(link); }
+  };
+  $('publicplay').onclick = async () => {
+    initAudio(); setVolume(settings.vol);
+    try {
+      const role = await party.joinPublic(local, myLook(), (k) => busy(tr('searching', { k })));
+      busy(role === 'host' ? tr('publicHost') : '');
+      if (role === 'host') startMatch();
+    } catch { busy(tr('netError')); }
+  };
+  $('name').addEventListener('change', () => { if (party.role) party.setLook(myLook()); });
+  $('hue').addEventListener('change', () => { if (party.role) party.setLook(myLook()); });
+  renderParty(party.state);
+  // uitnodigingslink: ?party=CODE
+  const code = new URLSearchParams(location.search).get('party');
+  if (code && local) { $('partyjoincode').value = code; join(); }
+}
+
+// vrienden naast je in de lobby
+const partyChars = new Map(); // naam -> { root, model, parts, gun, label }
+const SLOTS = [[1.5, -0.5], [-1.5, -0.5], [2.9, -1.1], [-2.9, -1.1], [4.2, -1.8], [-4.2, -1.8]];
+function updatePartyChars(members) {
+  const keep = new Set();
+  members.slice(0, SLOTS.length).forEach((m, i) => {
+    const key = m.pid || m.name;
+    keep.add(key);
+    let c = partyChars.get(key);
+    if (!c) {
+      const model = playerTemplate.clone(true);
+      const parts = {};
+      for (const n of ['Torso', 'Head', 'LegL', 'LegR', 'ArmL', 'ArmR']) parts[n] = model.getObjectByName(n);
+      const gun = weaponTemplate.clone(true);
+      gun.position.set(0.1, 0.48, -0.42); parts.Torso?.add(gun);
+      const root = new THREE.Group(); root.add(model);
+      const ring = podium.children[1].clone(); ring.scale.setScalar(0.7); root.add(ring);
+      lobbyScene.add(root);
+      const label = document.createElement('div'); $('partylabels').append(label);
+      c = { root, model, parts, gun, label };
+      partyChars.set(key, c);
+    }
+    applyOutfit(c.model, m.outfit, m.hue); applySkin(c.gun, m.skin, m.hue);
+    c.slot = SLOTS[i];
+    c.label.innerHTML = `${esc(m.name)}${m.host ? `<small>${tr('hostTag')}</small>` : m.ready ? `<small>✓ ${tr('readyTag')}</small>` : ''}`;
+  });
+  for (const [k, c] of partyChars) if (!keep.has(k)) { lobbyScene.remove(c.root); untrackSkin(c.gun); untrackSkin(c.model); c.label.remove(); partyChars.delete(k); }
+}
+const _lp = new THREE.Vector3();
+function updatePartyLobby(t) {
+  for (const c of partyChars.values()) {
+    c.root.position.set(c.slot[0], 0, c.slot[1]);
+    c.root.rotation.y = Math.PI - c.slot[0] * 0.08 + Math.sin(t * 0.5 + c.slot[0]) * 0.06;
+    const p = c.parts, b = Math.sin(t * 1.6 + c.slot[0]);
+    if (p.Torso) { p.Torso.position.y = 0.95 + b * 0.008; p.Torso.rotation.x = -0.05; }
+    if (p.ArmL) p.ArmL.rotation.set(1.25, 0, -0.32);
+    if (p.ArmR) p.ArmR.rotation.set(1.33, 0, 0.62);
+    if (p.Head) p.Head.rotation.y = Math.sin(t * 0.4 + c.slot[0]) * 0.2;
+    _lp.set(c.slot[0], 2.15, c.slot[1]).project(lobbyCam);
+    c.label.style.left = `${(_lp.x * 0.5 + 0.5) * innerWidth}px`;
+    c.label.style.top = `${(-_lp.y * 0.5 + 0.5) * innerHeight}px`;
+    c.label.style.display = menuOpen() ? '' : 'none';
+  }
+}
+
 // ================================================================ accounts
 const acc = { token: localStorage.getItem('na_token'), user: localStorage.getItem('na_user') };
 let accSaveT = null;
@@ -1686,6 +1816,7 @@ function initMenu() {
       $('mappicker').classList.add('hidden');
       const i = await postApi('/api/config', { map: b.dataset.id, by: settings.name || $('name').value });
       if (i && !started) setMap(i.map);
+      if (i && party.role === 'host') party.setMap(i.map);
       refreshInfo();
     };
     $('mappicker').classList.remove('hidden');
@@ -1699,6 +1830,7 @@ function initMenu() {
 
   refreshInfo = () => getInfo().then((i) => {
     if (i.maps) mapNames = i.maps;
+    if (party.role === 'guest') return;
     if (!started && i.map && i.map !== currentMap) setMap(i.map);
     $('lobbyplayers').textContent = i.players ? tr('inArena', { n: i.players }) : tr('nobody');
     if (i.offline) $('invite').innerHTML = tr('offlineNote');
@@ -1712,6 +1844,17 @@ function initMenu() {
 
   $('play').onclick = async () => {
     initAudio(); setVolume(settings.vol);
+    if (!started && party.role === 'guest' && !party.state.inMatch) {
+      myReady = !myReady; party.setReady(myReady); updatePlayBtn(); return;
+    }
+    if (!started && party.role === 'host') party.start();
+    await startMatch();
+  };
+  initPartyUI();
+  $('name').addEventListener('keydown', (e) => { if (e.code === 'Enter') $('play').click(); });
+}
+async function startMatch() {
+  {
     if (!started) {
       settings.name = $('name').value.trim() || `Speler${Math.floor(Math.random() * 900 + 100)}`;
       $('name').value = settings.name;
@@ -1725,10 +1868,10 @@ function initMenu() {
       $('name').disabled = true;
       setStatus('');
       setInterval(() => net({ t: 'ping', c: performance.now() }), 2000);
+      renderParty(party.state);
     }
     enterGame();
-  };
-  $('name').addEventListener('keydown', (e) => { if (e.code === 'Enter') $('play').click(); });
+  }
 }
 
 // ================================================================ game loop
@@ -1786,7 +1929,7 @@ function loop(time) {
     // menu: langzaam rondcirkelen boven de arena
     menuCamT += dt * 0.06;
     const rr = mapBig ? 70 : 30;
-    camera.position.set(Math.sin(menuCamT) * rr, mapBig ? 30 : 14, Math.cos(menuCamT) * rr);
+    camera.position.set(Math.sin(menuCamT) * rr, mapBig ? 30 : currentMap === 'city' ? 26 : 14, Math.cos(menuCamT) * rr);
     camera.lookAt(0, 2, 0);
   }
   if (camShake > 0) {
@@ -1849,6 +1992,7 @@ function loop(time) {
       // iets aangetrokken in de locker
       onEquip: () => {
         showLook(profile.outfit, profile.skin);
+        if (party.role) party.setLook(myLook());
         if (vmGun) applySkin(vmGun, profile.skin, settings.hue);
         if (started) net({ t: 'skin', skin: profile.skin, outfit: profile.outfit });
       },

@@ -1,9 +1,10 @@
-// Offline-modus: een mini-server die in de browser zelf draait (bijv. op GitHub Pages).
-// Praat hetzelfde "berichtentaal" als server.js, maar dan alleen met jou en de bots.
+// Spel-server die in de browser van de host draait (GitHub Pages / party / publieke lobby).
+// Praat dezelfde berichtentaal als server.js. Meerdere spelers: elke speler is een "client" met een send-functie.
 import { makeWorld, newBot, tickBot, DIFF } from './bots.js';
 
-const KILLS_TO_WIN = 25, RESPAWN_MS = 3000, PROTECT_MS = 1500, DMG_BODY = 22, DMG_HEAD = 65;
+const KILLS_TO_WIN = 25, RESPAWN_MS = 3000, PROTECT_MS = 1500, DMG_BODY = 22, DMG_HEAD = 65, MAX_HUMANS = 16;
 const ORDER = ['arena', 'haven', 'ruins', 'city', 'valley'];
+const r2 = (v) => Math.round(v * 100) / 100;
 
 export async function createLocalServer() {
   const MAPS = await (await fetch('assets/maps.json')).json();
@@ -18,10 +19,15 @@ export async function createLocalServer() {
   let currentMap = ORDER[Math.floor(Math.random() * ORDER.length)];
   let world = await worldOf(currentMap);
   const config = { bots: 6, diff: 1 };
-  const players = new Map();
-  let nextId = 1, matchOver = false, me = null, listener = () => {};
-  const emit = (m) => setTimeout(() => listener(JSON.parse(JSON.stringify(m))), 0);
-  const allInfo = () => [...players.values()].map((p) => ({ id: p.id, name: p.name, hue: p.hue, skin: p.skin, outfit: p.outfit, kills: p.kills, deaths: p.deaths, hp: p.hp, alive: p.alive, ping: 0, bot: !!p.bot }));
+  const players = new Map(); // id -> speler of bot
+  const clients = new Map(); // client-id -> { send, player }
+  let nextId = 1, matchOver = false;
+
+  const out = (c, m) => { try { c.send(m); } catch {} };
+  const emit = (m, except) => { for (const c of clients.values()) if (c.player && c.player !== except) out(c, m); };
+  const humans = () => [...clients.values()].filter((c) => c.player).length;
+  const pub = (p) => ({ id: p.id, name: p.name, hue: p.hue, skin: p.skin, outfit: p.outfit, kills: p.kills, deaths: p.deaths, hp: p.hp, alive: p.alive, ping: 0, bot: !!p.bot });
+  const allInfo = () => [...players.values()].map(pub);
 
   function pickSpawn() {
     const SP = MAPS[currentMap].spawns;
@@ -43,7 +49,9 @@ export async function createLocalServer() {
     } else {
       p.pos = pickSpawn();
       if (p.bot) {
-        if (!world.free(p.pos[0], p.pos[2])) { const f = world.randomFree(p.pos[0], p.pos[2], 12) || world.randomFree(); if (f) { p.pos[0] = f[0]; p.pos[2] = f[1]; } }
+        // met veel bots: verspreid ze over de hele map in plaats van alleen de spawnpunten
+        const f = (players.size > 20 || !world.free(p.pos[0], p.pos[2])) ? world.randomFree(p.pos[0], p.pos[2], players.size > 20 ? world.half : 12) || world.randomFree() : null;
+        if (f) { p.pos[0] = f[0]; p.pos[2] = f[1]; }
         p.pos[1] = world.height(p.pos[0], p.pos[2]);
       }
     }
@@ -78,65 +86,96 @@ export async function createLocalServer() {
     setTimeout(() => startRound(next), 9000);
   }
   function syncBots() {
-    const want = me ? config.bots : 0;
+    const want = humans() > 0 ? config.bots : 0;
     const bots = [...players.values()].filter((p) => p.bot);
     for (let i = bots.length; i < want; i++) {
       const b = newBot(nextId++); players.set(b.id, b);
-      emit({ t: 'joined', player: allInfo().find((x) => x.id === b.id) });
+      emit({ t: 'joined', player: pub(b) });
       spawn(b);
     }
     for (const b of bots.slice(want)) { players.delete(b.id); emit({ t: 'left', id: b.id }); }
   }
   function botShoot(b, target, hit, head) {
-    const o = [b.pos[0] - Math.sin(b.yaw) * 0.6, b.pos[1] + 1.45, b.pos[2] - Math.cos(b.yaw) * 0.6];
-    const e = hit ? [target.pos[0], target.pos[1] + (head ? 1.72 : 1.1), target.pos[2]]
-      : [target.pos[0] + (Math.random() - 0.5) * 3, target.pos[1] + 0.3 + Math.random() * 2, target.pos[2] + (Math.random() - 0.5) * 3];
+    const o = [b.pos[0] - Math.sin(b.yaw) * 0.6, b.pos[1] + 1.45, b.pos[2] - Math.cos(b.yaw) * 0.6].map(r2);
+    const e = (hit ? [target.pos[0], target.pos[1] + (head ? 1.72 : 1.1), target.pos[2]]
+      : [target.pos[0] + (Math.random() - 0.5) * 3, target.pos[1] + 0.3 + Math.random() * 2, target.pos[2] + (Math.random() - 0.5) * 3]).map(r2);
     emit({ t: 'shot', id: b.id, o, e });
     if (hit) applyHit(b, target, head);
   }
 
-  let last = Date.now();
+  let last = Date.now(), botTurn = 0;
   setInterval(() => {
     const now = Date.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
-    if (!me) return;
-    if (!matchOver) for (const p of players.values()) {
-      if (!p.bot) continue;
-      if (p.danceUntil > now) { p.anim = 16 | (1 << 5); continue; }
-      tickBot(p, dt, { world, players, diff: config.diff, now, shoot: botShoot });
+    if (!humans()) return;
+    if (!matchOver) {
+      botTurn++;
+      for (const p of players.values()) {
+        if (!p.bot) continue;
+        if (p.danceUntil > now) { p.anim = 16 | (1 << 5); continue; }
+        tickBot(p, dt, { world, players, diff: config.diff, now, shoot: botShoot });
+      }
     }
-    listener({ t: 'snap', p: [...players.values()].map((p) => [p.id, p.pos[0], p.pos[1], p.pos[2], p.yaw, p.pitch, p.anim, p.hp, p.alive ? 1 : 0]) });
+    emit({ t: 'snap', p: [...players.values()].map((p) => [p.id, r2(p.pos[0]), r2(p.pos[1]), r2(p.pos[2]), r2(p.yaw), r2(p.pitch), p.anim, p.hp, p.alive ? 1 : 0]) });
   }, 50);
-  setInterval(() => { if (me) emit({ t: 'scores', scores: allInfo() }); }, 2000);
+  setInterval(() => { if (humans()) emit({ t: 'scores', scores: allInfo() }); }, 2000);
 
   return {
-    offline: true,
-    onMessage(fn) { listener = fn; },
-    info: () => ({ lan: [], players: 0, bots: config.bots, diff: config.diff, diffs: DIFF.map((d) => d.name), map: currentMap,
+    info: () => ({ lan: [], players: humans(), bots: config.bots, diff: config.diff, diffs: DIFF.map((d) => d.name), map: currentMap,
       mapName: MAPS[currentMap].name, maps: Object.fromEntries(ORDER.map((k) => [k, MAPS[k].name])), offline: true }),
+    full: () => humans() >= MAX_HUMANS,
     async config(body) {
-      if (body.map && MAPS[body.map] && body.map !== currentMap) { if (me) await startRound(body.map); else { currentMap = body.map; world = await worldOf(body.map); } }
-      if (Number.isFinite(body.bots)) config.bots = Math.max(0, Math.min(12, body.bots | 0));
+      if (body.map && MAPS[body.map] && body.map !== currentMap) {
+        if (humans()) { emit({ t: 'chat', name: '', key: 'mapChosen', vars: { n: body.by || '?', m: MAPS[body.map].name } }); await startRound(body.map); }
+        else { currentMap = body.map; world = await worldOf(body.map); }
+      }
+      if (Number.isFinite(body.bots)) config.bots = Math.max(0, Math.min(80, body.bots | 0));
       if (Number.isFinite(body.diff)) config.diff = Math.max(0, Math.min(2, body.diff | 0));
       syncBots();
       return this.info();
     },
-    // bericht van de speler (zelfde als via de websocket)
-    receive(m) {
+    // een nieuwe verbinding (jezelf of een vriend via peer-to-peer). send(m) stuurt een bericht naar die speler.
+    connect(cid, send) { clients.set(cid, { send, player: null }); },
+    disconnect(cid) {
+      const c = clients.get(cid); if (!c) return;
+      clients.delete(cid);
+      if (c.player) {
+        players.delete(c.player.id);
+        emit({ t: 'left', id: c.player.id });
+        emit({ t: 'chat', name: '', key: 'leftMsg', vars: { n: c.player.name } });
+      }
+      syncBots();
+    },
+    receive(cid, m) {
+      const c = clients.get(cid); if (!c || !m) return;
+      const me = c.player;
       switch (m.t) {
-        case 'join':
-          me = { id: nextId++, name: String(m.name || 'Speler').slice(0, 16), hue: m.hue | 0, skin: m.skin, outfit: m.outfit,
-            pos: [0, 0, 0], yaw: 0, pitch: 0, anim: 0, hp: 100, alive: false, kills: 0, deaths: 0, streak: 0, protectedUntil: 0, joined: true };
-          players.set(me.id, me);
-          emit({ t: 'welcome', id: me.id, players: allInfo(), killsToWin: KILLS_TO_WIN, map: currentMap });
-          spawn(me); syncBots();
+        case 'join': {
+          if (me) return;
+          const p = { id: nextId++, name: String(m.name || 'Speler').replace(/[<>&"'`]/g, '').slice(0, 16) || 'Speler', hue: ((m.hue | 0) % 360 + 360) % 360,
+            skin: String(m.skin || 'default').slice(0, 24), outfit: String(m.outfit || 'default').slice(0, 24),
+            pos: [0, 0, 0], yaw: 0, pitch: 0, anim: 0, hp: 100, alive: false, kills: 0, deaths: 0, streak: 0, protectedUntil: 0, joined: true, lastHit: 0 };
+          c.player = p; players.set(p.id, p);
+          out(c, { t: 'welcome', id: p.id, players: allInfo(), killsToWin: KILLS_TO_WIN, map: currentMap });
+          emit({ t: 'joined', player: pub(p) }, p);
+          emit({ t: 'chat', name: '', key: 'joinedMsg', vars: { n: p.name } });
+          spawn(p); syncBots();
           break;
-        case 's': if (me.alive && Array.isArray(m.p)) { me.pos = m.p.slice(0, 3).map(Number); me.yaw = +m.y || 0; me.pitch = +m.x || 0; me.anim = m.a | 0; } break;
-        case 'hit': applyHit(me, players.get(m.target | 0), !!m.head); break;
-        case 'chat': emit({ t: 'chat', name: me.name, hue: me.hue, text: String(m.text).slice(0, 120) }); break;
+        }
+        case 's': if (me && me.alive && Array.isArray(m.p)) { me.pos = m.p.slice(0, 3).map(Number); me.yaw = +m.y || 0; me.pitch = +m.x || 0; me.anim = m.a | 0; } break;
+        case 'shot': if (me && me.alive) emit({ t: 'shot', id: me.id, o: m.o, e: m.e }, me); break;
+        case 'hit': {
+          if (!me || !me.alive) return;
+          const now = Date.now(); if (now - me.lastHit < 70) return; me.lastHit = now;
+          applyHit(me, players.get(m.target | 0), !!m.head);
+          break;
+        }
+        case 'chat': if (me) emit({ t: 'chat', name: me.name, hue: me.hue, text: String(m.text).replace(/[<>&"'`]/g, '').slice(0, 120) }); break;
         case 'skin':
-          if (m.skin) me.skin = m.skin; if (m.outfit) me.outfit = m.outfit; if (Number.isFinite(m.hue)) me.hue = m.hue;
+          if (!me) return;
+          if (m.skin) me.skin = String(m.skin).slice(0, 24); if (m.outfit) me.outfit = String(m.outfit).slice(0, 24);
+          if (Number.isFinite(m.hue)) me.hue = ((m.hue | 0) % 360 + 360) % 360;
           emit({ t: 'scores', scores: allInfo() }); break;
-        case 'ping': emit({ t: 'pong', c: m.c }); break;
+        case 'ping': out(c, { t: 'pong', c: m.c }); break;
       }
     },
   };

@@ -5,7 +5,12 @@ Online 3D multiplayer shooter (free-for-all) in je browser. Alle modellen (wapen
 ## Direct spelen in je browser
 **https://funfactory5.github.io/neon-arena/**
 
-Dit is de demo op GitHub Pages: jij tegen bots, met alle maps, de lobby, locker en winkel. GitHub Pages kan geen game-server draaien, dus samen met vrienden spelen gaat via de download hieronder.
+Op deze site kun je:
+- **Alleen spelen** tegen 3 tot **80 bots**.
+- **Een party maken**: je krijgt een code en een link. Vrienden die de link openen staan naast je in de lobby. Druk op START en jullie spelen samen.
+- **🌍 Publieke lobby**: speel met mensen van over de hele wereld. Is er nog geen lobby, dan word jij de host.
+
+Dit werkt peer-to-peer (WebRTC): de host draait het spel in zijn eigen browser en de anderen verbinden direct met de host. Om elkaar te vinden gebruikt het spel de gratis openbare PeerJS-server. Sluit de host het spel, dan stopt de party voor iedereen. Op sommige netwerken (bijv. strenge school- of bedrijfsnetwerken) kan peer-to-peer geblokkeerd zijn.
 
 ## Downloaden
 Klik op GitHub op de groene knop **Code → Download ZIP** en pak de map uit, of gebruik:

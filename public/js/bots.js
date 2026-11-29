@@ -147,7 +147,8 @@ function astar(blocked, N, cell, half, from, to) {
 // ------------------------------------------------------------------ bot-gedrag
 let botNameIdx = 0;
 export function newBot(id) {
-  const name = BOT_NAMES[botNameIdx++ % BOT_NAMES.length];
+  const k = botNameIdx++;
+  const name = BOT_NAMES[k % BOT_NAMES.length] + (k >= BOT_NAMES.length ? ` ${Math.floor(k / BOT_NAMES.length) + 1}` : '');
   return {
     id, ws: null, bot: true, name: `BOT ${name}`, hue: Math.floor(Math.random() * 360),
     skin: SKINS[Math.floor(Math.random() * SKINS.length)], outfit: OUTFITS[Math.floor(Math.random() * OUTFITS.length)],
@@ -170,12 +171,17 @@ export function tickBot(b, dt, ctx) {
   ai.think -= dt;
   if (ai.think <= 0) {
     ai.think = 0.3;
-    let best = null, bd = sight;
+    // eerst goedkoop op afstand sorteren, dan alleen de 3 dichtstbijzijnde op zichtlijn testen (snel, ook met 80 bots)
+    ai.think = players.size > 30 ? 0.5 + Math.random() * 0.3 : 0.3;
+    const near = [];
     for (const p of players.values()) {
       if (p === b || !p.alive || !p.joined) continue;
       const d = Math.hypot(p.pos[0] - b.pos[0], p.pos[1] - b.pos[1], p.pos[2] - b.pos[2]);
-      if (d < bd && world.sees(eye, [p.pos[0], p.pos[1] + 1.2, p.pos[2]])) { bd = d; best = p; }
+      if (d < sight) near.push([d, p]);
     }
+    near.sort((x, y) => x[0] - y[0]);
+    let best = null;
+    for (const [, p] of near.slice(0, 3)) if (world.sees(eye, [p.pos[0], p.pos[1] + 1.2, p.pos[2]])) { best = p; break; }
     if (best && best !== ai.target) ai.seenAt = now;
     ai.target = best;
   }
