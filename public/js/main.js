@@ -19,7 +19,8 @@ import * as cloud from './cloud.js';
 const $ = (id) => document.getElementById(id);
 
 // ================================================================ instellingen
-const settings = Object.assign({ name: '', hue: Math.floor(Math.random() * 360), quality: 2, sens: 1, vol: 0.6 },
+const IS_HEADSET = /OculusBrowser|Quest|Pico|Wolvic/i.test(navigator.userAgent);
+const settings = Object.assign({ name: '', hue: Math.floor(Math.random() * 360), quality: IS_HEADSET ? 0 : 2, sens: 1, vol: 0.6 },
   JSON.parse(localStorage.getItem('na_settings') || '{}'));
 const saveSettings = () => localStorage.setItem('na_settings', JSON.stringify(settings));
 
@@ -398,7 +399,14 @@ function mergeStatic(map) {
   return out;
 }
 // de andere maps alvast op de achtergrond laden, zodat wisselen direct gaat
-async function preloadMaps() { for (const id of MAP_IDS) { try { await getMap(id); } catch (e) { console.warn(e); } } }
+async function preloadMaps() {
+  if (IS_HEADSET) return; // op een bril alleen laden wat nodig is
+  for (const id of MAP_IDS) {
+    await new Promise((r) => setTimeout(r, 3000)); // even ademruimte tussen het zware werk
+    if (vrOn()) return;
+    try { await getMap(id); } catch (e) { console.warn(e); }
+  }
+}
 
 let mmS = 40, mmR = 8;
 function buildMinimap() {
@@ -1947,13 +1955,30 @@ async function startMatch() {
 const camWorld = new THREE.Vector3();
 const vr = { gun: null, muzzle: null, hud: null, hudCtx: null, hudTex: null, hudT: 0, turn: 0, snapReady: true, moveX: 0, moveY: 0, haptic: null, prevB: false, grips: [] };
 const vrOn = () => renderer.xr.isPresenting;
+// VR moet 2 beelden per frame tekenen op 72-90 fps: schaduwen kleiner, minder lampen, minder ver kijken
+function vrPerformance(on) {
+  if (on) {
+    vr.saved = { sm: sun.shadow.mapSize.x, far: camera.far, shadows: renderer.shadowMap.enabled };
+    const sm = IS_HEADSET ? 512 : 1024;
+    sun.shadow.mapSize.set(sm, sm);
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    renderer.shadowMap.enabled = !(IS_HEADSET && mapBig);
+    lampLights.forEach((l, i) => { l.visible = l.userData.used && i < (IS_HEADSET ? 1 : 3); });
+    camera.far = mapBig ? 260 : 160; camera.updateProjectionMatrix();
+    try { renderer.xr.setFoveation(1); } catch {}
+  } else if (vr.saved) {
+    renderer.shadowMap.enabled = vr.saved.shadows;
+    camera.far = vr.saved.far; camera.updateProjectionMatrix();
+    setupQuality();
+  }
+}
 const deadzone = (v) => (Math.abs(v) < 0.15 ? 0 : v);
 function initVR() {
   if (!navigator.xr) return;
   navigator.xr.isSessionSupported('immersive-vr').then((ok) => { if (ok) $('vrbtn').classList.remove('hidden'); }).catch(() => {});
   $('vrbtn').onclick = enterVR;
   renderer.xr.setReferenceSpaceType('local-floor');
-  renderer.xr.setFramebufferScaleFactor(settings.quality >= 2 ? 1 : 0.8);
+  renderer.xr.setFramebufferScaleFactor(IS_HEADSET ? 0.7 : settings.quality >= 2 ? 1 : 0.85);
   for (let i = 0; i < 2; i++) {
     const grip = renderer.xr.getControllerGrip(i);
     dolly.add(grip);
@@ -1975,12 +2000,14 @@ async function enterVR() {
   } catch (e) { setStatus(String(e.message || e)); return; }
   await renderer.xr.setSession(session);
   session.addEventListener('end', () => {
+    vrPerformance(false);
     dolly.position.set(0, 0, 0); dolly.rotation.set(0, 0, 0); vr.turn = 0;
     mouseDown = false; keys.Space = keys.ShiftLeft = false;
     if (viewModel) viewModel.visible = true;
     leaveGame();
   });
   vr.turn = me.yaw;
+  vrPerformance(true);
   if (!started) await startMatch(); else enterGame();
 }
 function attachGun(grip) {
