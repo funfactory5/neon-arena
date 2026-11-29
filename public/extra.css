@@ -1,0 +1,43 @@
+/* ---------- map kiezen, bots, account, dansen ---------- */
+.modal { position: fixed; inset: 0; z-index: 15; display: flex; align-items: center; justify-content: center; background: rgba(3,5,8,.78); backdrop-filter: blur(6px); }
+.modal.hidden { display: none; }
+.modal > .card { width: min(440px, 92vw); max-height: 90vh; }
+.bigbtn { width: 100%; padding: 11px; font-family: inherit; font-size: 15px; font-weight: 800; letter-spacing: 2px; color: #120700; background: var(--accent); border: none; border-radius: 8px; cursor: pointer; }
+.bigbtn.alt { background: #1a2430; color: #dfe7f0; border: 1px solid #2a3646; }
+.xbtn { margin-left: auto; background: #18212c; color: #fff; border: none; width: 34px; height: 34px; border-radius: 8px; font-size: 17px; cursor: pointer; }
+.accbtns { display: flex; gap: 10px; }
+#accmsg { min-height: 18px; margin-top: 10px; font-size: 13px; color: #ffb38a; }
+#accwho { font-size: 16px; font-weight: 700; margin-bottom: 12px; color: var(--cyan); }
+#accountbtn { padding: 9px 14px; border-radius: 10px; border: 1px solid #243040; background: rgba(13,19,27,.8); color: #fff; font-family: inherit; font-size: 13px; font-weight: 800; letter-spacing: 1px; cursor: pointer; white-space: nowrap; }
+#accountbtn.on { border-color: var(--cyan); color: var(--cyan); }
+
+button.mapcard { display: block; width: 100%; text-align: left; cursor: pointer; color: inherit; font-family: inherit; transition: transform .1s, border-color .1s; }
+button.mapcard:hover { transform: translateY(-2px); border-color: var(--accent); }
+.botrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; font-size: 12px; font-weight: 700; letter-spacing: 1.5px; color: #9fb0c2; text-transform: uppercase; }
+.botrow > span { width: 100%; }
+.seg { display: flex; border: 1px solid #243040; border-radius: 8px; overflow: hidden; }
+.seg button { padding: 7px 11px; font-family: inherit; font-size: 12px; font-weight: 800; color: #9fb0c2; background: #0d131b; border: none; border-right: 1px solid #243040; cursor: pointer; }
+.seg button:last-child { border-right: none; }
+.seg button.on { background: var(--accent); color: #120700; }
+
+.mapwin { width: min(760px, 94vw) !important; }
+#maplist { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.mapopt { position: relative; height: 150px; padding: 12px; border-radius: 12px; display: flex; flex-direction: column; justify-content: flex-end; cursor: pointer; overflow: hidden; border: 2px solid transparent; transition: transform .1s; text-align: left; color: #fff; font-family: inherit; }
+.mapopt:hover { transform: translateY(-3px); border-color: rgba(255,255,255,.4); }
+.mapopt.on { border-color: var(--accent); box-shadow: 0 0 22px rgba(255,106,26,.5); }
+.mapopt b { font-size: 22px; font-weight: 900; font-style: italic; text-shadow: 0 2px 10px #000; }
+.mapopt span { font-size: 12px; color: #e3e9f0; text-shadow: 0 1px 6px #000; }
+.mapopt em { position: absolute; top: 10px; right: 10px; font-style: normal; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 4px; background: #ffd34d; color: #1a1000; }
+.m-arena { background: linear-gradient(160deg, #2a5fa8, #f2c39a 60%, #3b342f); }
+.m-haven { background: linear-gradient(160deg, #2f3a68, #ff9a5a 55%, #2a2220); }
+.m-ruins { background: linear-gradient(160deg, #3c7ad8, #f3dcb5 55%, #8a6a40); }
+.m-city { background: linear-gradient(160deg, #03050c, #1c2442 50%, #ff1f9a 120%); }
+.m-valley { background: linear-gradient(160deg, #3d74c9, #cfe0ee 45%, #3f6b25 70%, #24452a); }
+
+#emotewheel { position: absolute; left: 50%; top: 50%; width: 360px; height: 360px; transform: translate(-50%, -50%); border-radius: 50%;
+  background: radial-gradient(circle, rgba(8,10,14,.3) 0 22%, rgba(8,10,14,.78) 23% 70%, transparent 71%); }
+#emotewheel small { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; font-size: 11px; color: #9fb0c2; padding: 0 140px; }
+.emo { position: absolute; width: 86px; height: 86px; margin: -43px 0 0 -43px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; background: rgba(20,27,36,.9); border: 2px solid #243040; transition: transform .1s; }
+.emo i { font-style: normal; font-size: 30px; }
+.emo.on { border-color: var(--accent); transform: scale(1.15); box-shadow: 0 0 20px rgba(255,106,26,.6); }
+.sw.emote { display: flex; align-items: center; justify-content: center; font-size: 36px; background: radial-gradient(circle, color-mix(in srgb, var(--r) 35%, transparent), #0b1016 70%); }

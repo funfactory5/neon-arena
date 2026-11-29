@@ -1,0 +1,17 @@
+{
+  "name": "neon-arena",
+  "version": "1.0.0",
+  "description": "Online multiplayer 3D shooter",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "models": "\"C:/Program Files/Blender Foundation/Blender 5.3/blender.exe\" --background --factory-startup --python blender/build_assets.py"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "three": "^0.187.0",
+    "ws": "^8.23.1"
+  }
+}

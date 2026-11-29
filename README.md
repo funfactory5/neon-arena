@@ -1,0 +1,61 @@
+# NEON ARENA
+
+Online 3D multiplayer shooter (free-for-all) in je browser. Alle modellen (wapen, speler, arena) zijn gebouwd in Blender met `blender/build_assets.py`.
+
+## Starten
+Dubbelklik **start.bat** of gebruik:
+```
+npm install
+npm start
+```
+Open daarna http://localhost:3000.
+
+## Met vrienden spelen
+**Zelfde wifi/netwerk:** de server toont je adres bij het opstarten (bijv. `http://192.168.1.20:3000`). Vrienden openen dat adres in hun browser. Staat Windows Firewall een melding te geven? Klik op "Toegang toestaan" voor Node.js.
+
+**Via internet (makkelijkst: Tailscale):** jij en je vrienden installeren Tailscale en zitten in hetzelfde tailnet. Vrienden openen dan `http://<jouw-tailscale-ip>:3000` (je ziet het IP in de Tailscale-app, begint met `100.`).
+
+**Via internet (zonder installatie bij vrienden):** maak een tijdelijke tunnel met Cloudflare:
+```
+npx cloudflared tunnel --url http://localhost:3000
+```
+Deel de `https://...trycloudflare.com` link die verschijnt.
+
+## Besturing
+| Toets | Actie |
+|---|---|
+| WASD | lopen |
+| Shift | sprinten |
+| Spatie | springen |
+| C | bukken |
+| Linker muis | schieten |
+| Rechter muis | richten (vizier) |
+| R | herladen |
+| Tab | scorebord |
+| T / Enter | chat |
+| Esc | menu |
+
+Eerste tot 25 kills wint, daarna start automatisch een nieuwe ronde op de volgende map. Headshots doen bijna 3x zoveel schade.
+
+## Maps
+Neon Arena, Haven (dokken bij zonsondergang), Ruines (woestijntempel), Nachtstad (neon stad in de nacht) en **Groendal**: een enorme map van 400 x 400 m met heuvels, bos, een dorp met huizen waar je in kunt, een kerk, supermarkt, tankstation, boerderij en een meer. Op Groendal spring je uit de lucht. Klik in de lobby op de map om zelf te kiezen; na elke ronde gaat het spel naar de volgende.
+
+## Bots, dansjes, accounts en talen
+- **Bots**: kies in de lobby 3, 6 of 10 bots en hoe moeilijk ze zijn. Ze lopen rond, zoeken je op en schieten terug.
+- **Dansjes**: houd **B** ingedrukt, beweeg de muis naar een dansje en laat B los. Lopen of schieten stopt het dansen.
+- **Accounts**: met INLOGGEN maak je een account op deze server. Je munten, level en skins worden dan in `data/accounts.json` bewaard.
+- **Talen**: Nederlands, English, Deutsch en Español (⚙ instellingen).
+
+## Lobby, locker en winkel
+- **Spelen**: je personage staat op een podium met de huidige map erachter. Druk op **READY** om mee te doen.
+- **Locker**: al je outfits, wapen-skins en je kleur. Ga met je muis over iets om het te passen, klik om het aan te trekken.
+- **Winkel**: elke dag nieuwe items die je met munten koopt, plus kisten.
+- Munten verdien je met kills, headshots, rondes en de dagelijkse beloning. Er kan geen echt geld in.
+
+## Modellen aanpassen
+Pas `blender/build_assets.py` (wapen, speler, Neon Arena) of `blender/maps_extra.py` (de andere maps) aan en draai `npm run models` (Blender 5.3 nodig). De nieuwe `.glb` bestanden en `maps.json` (spawnpunten) komen in `public/assets/`.
+- Objecten in de map met naam `col_...` zijn muren/vloer waar je tegenaan botst.
+- `deco_...` is alleen decoratie, `lamp_...` zijn lichtpanelen.
+
+## Graphics-niveaus
+Laag / Middel / Hoog / Ultra in het menu. Ultra zet ook ambient occlusion (GTAO) aan. Loopt het traag? Kies een lager niveau.

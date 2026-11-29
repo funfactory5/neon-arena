@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEON ARENA</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="lobby.css">
+<link rel="stylesheet" href="extra.css">
+<script type="importmap">
+{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- ============ HUD ============ -->
+<div id="hud" class="hidden">
+  <div id="vignette"></div>
+  <div id="dmgdirs"></div>
+  <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><b></b></div>
+  <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
+  <div id="killfeed"></div>
+  <div id="topbar">
+    <div id="leader"></div>
+    <div id="goal"></div>
+  </div>
+  <canvas id="minimap" width="180" height="180"></canvas>
+  <div id="bottomleft">
+    <div class="hplabel">HP</div>
+    <div id="hpnum">100</div>
+    <div id="hpbar"><div id="hpfill"></div><div id="hpghost"></div></div>
+  </div>
+  <div id="bottomright">
+    <div id="weaponname">VX-9 PULSE RIFLE</div>
+    <div id="ammo"><span id="mag">30</span><small>/ ∞</small></div>
+    <div id="reloadhint" data-i18n="reload"></div>
+  </div>
+  <div id="popup"></div>
+  <div id="streak"></div>
+  <div id="chat"><div id="chatlog"></div><input id="chatinput" maxlength="120" data-i18n-ph="chatPh"></div>
+  <div id="dead" class="hidden"><h2 data-i18n="eliminated"></h2><p id="killedby"></p><p><span data-i18n="respawnIn"></span> <span id="respawnt">3</span>…</p></div>
+  <div id="scoreboard" class="hidden"><h2 data-i18n="scoreboard"></h2><table><thead><tr><th data-i18n="player"></th><th>Kills</th><th>Deaths</th><th>K/D</th><th>Ping</th></tr></thead><tbody></tbody></table></div>
+  <div id="matchend" class="hidden"><h1 id="winner"></h1><p id="nextmap"></p></div>
+  <div id="fps"></div>
+  <div id="dropui" class="hidden"></div>
+  <div id="emotewheel" class="hidden"><div id="emoteitems"></div><small data-i18n="danceWheel"></small></div>
+  <div id="clickhint" class="hidden"></div>
+</div>
+
+<!-- ============ LOBBY ============ -->
+<div id="menu">
+  <div class="shade"></div>
+  <header id="lobbytop">
+    <div class="logo">NEON<span>ARENA</span></div>
+    <nav id="tabs">
+      <button data-tab="play" data-i18n="play"></button>
+      <button data-tab="locker" data-i18n="locker"></button>
+      <button data-tab="shop"><span data-i18n="shop"></span> <span id="shopbadge"></span></button>
+    </nav>
+    <div id="profilebar"></div>
+    <button id="accountbtn"></button>
+    <button id="settingsbtn">⚙</button>
+  </header>
+
+  <section id="tab-play" class="tab">
+    <div class="card playcard">
+      <label><span data-i18n="yourName"></span><input id="name" maxlength="16" data-i18n-ph="namePh" autocomplete="off"></label>
+      <button class="mapcard" id="mapcard">
+        <small data-i18n="currentMap"></small>
+        <b id="lobbymap">…</b>
+        <span id="lobbyplayers"></span>
+      </button>
+      <div class="botrow">
+        <span data-i18n="bots"></span>
+        <div class="seg" id="botcount"><button data-v="0" data-i18n="botsOff"></button><button data-v="3">3</button><button data-v="6">6</button><button data-v="10">10</button></div>
+        <div class="seg" id="botdiff"><button data-v="0" data-i18n="diff0"></button><button data-v="1" data-i18n="diff1"></button><button data-v="2" data-i18n="diff2"></button></div>
+      </div>
+      <div id="invite"></div>
+      <div class="controls" data-i18n-html="controls"></div>
+    </div>
+  </section>
+
+  <section id="tab-locker" class="tab hidden">
+    <div class="card lockercard">
+      <div id="lockercats">
+        <button data-cat="outfit" data-i18n="outfits"></button><button data-cat="wrap" data-i18n="weapon"></button><button data-cat="emote" data-i18n="dances"></button><button data-cat="color" data-i18n="color"></button>
+      </div>
+      <small id="lockercount"></small>
+      <div id="lockergrid"></div>
+      <div id="colorpick" class="hidden">
+        <label><span data-i18n="yourColor"></span><input id="hue" type="range" min="0" max="359" value="20"><span id="huesw"></span></label>
+      </div>
+      <p class="hint" data-i18n="lockerHint"></p>
+    </div>
+  </section>
+
+  <section id="tab-shop" class="tab hidden">
+    <div class="card shopcard">
+      <div class="shophead"><h2 data-i18n="dailyShop"></h2><small id="shoptimer"></small></div>
+      <div id="shopgrid"></div>
+      <h2 data-i18n="crates"></h2>
+      <div id="crates"></div>
+      <p class="fineprint" data-i18n="fine"></p>
+    </div>
+  </section>
+
+  <div id="iteminfo"></div>
+  <div id="readybox">
+    <p id="status"></p>
+    <button id="play" data-i18n="ready"></button>
+  </div>
+  <div id="dailytoast" class="hidden"></div>
+</div>
+
+<div id="settings" class="modal hidden">
+  <div class="card">
+    <h2 data-i18n="settings"></h2>
+    <label><span data-i18n="language"></span><select id="langsel"></select></label>
+    <label><span data-i18n="graphics"></span>
+      <select id="quality">
+        <option value="0" data-i18n="q0"></option>
+        <option value="1" data-i18n="q1"></option>
+        <option value="2" data-i18n="q2" selected></option>
+        <option value="3" data-i18n="q3"></option>
+      </select>
+    </label>
+    <label><span data-i18n="sens"></span><input id="sens" type="range" min="0.2" max="3" step="0.05" value="1"></label>
+    <label><span data-i18n="volume"></span><input id="vol" type="range" min="0" max="1" step="0.05" value="0.6"></label>
+    <button id="settingsclose" class="bigbtn" data-i18n="done"></button>
+  </div>
+</div>
+
+<div id="mappicker" class="modal hidden">
+  <div class="card mapwin">
+    <div class="shophead"><h2 data-i18n="chooseMap"></h2><button class="xbtn" id="mapclose">✕</button></div>
+    <p class="hint" data-i18n="mapNote"></p>
+    <div id="maplist"></div>
+  </div>
+</div>
+
+<div id="accountwin" class="modal hidden">
+  <div class="card">
+    <div class="shophead"><h2 data-i18n="account"></h2><button class="xbtn" id="accclose">✕</button></div>
+    <p class="hint" data-i18n="accNote"></p>
+    <div id="accform">
+      <label><span data-i18n="accName"></span><input id="accuser" maxlength="16" autocomplete="username"></label>
+      <label><span data-i18n="password"></span><input id="accpass" type="password" maxlength="64" autocomplete="current-password"></label>
+      <p class="hint" data-i18n="pwWarn"></p>
+      <div class="accbtns"><button id="acclogin" class="bigbtn" data-i18n="doLogin"></button><button id="accreg" class="bigbtn alt" data-i18n="doRegister"></button></div>
+    </div>
+    <div id="accinfo" class="hidden"><p id="accwho"></p><button id="acclogout" class="bigbtn alt" data-i18n="logout"></button></div>
+    <p id="accmsg"></p>
+  </div>
+</div>
+
+<div id="crateopen" class="hidden">
+  <div class="cratewin">
+    <div class="shophead"><h2 id="cratetitle"></h2><button id="crateclose">✕</button></div>
+    <div id="reelwrap"><div id="reelline"></div><div id="reel"></div></div>
+    <div id="reveal" class="hidden"></div>
+  </div>
+</div>
+
+<div id="loading"><div class="spinner"></div><p id="loadtext">…</p></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
