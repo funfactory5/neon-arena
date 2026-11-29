@@ -3,7 +3,7 @@
 Online 3D multiplayer shooter (free-for-all) in je browser. Alle modellen (wapen, speler, arena) zijn gebouwd in Blender met `blender/build_assets.py`.
 
 ## Direct spelen in je browser
-**https://funfactory5.github.io/neon-arena/**
+**https://neonarena.ctx.cl/**
 
 Op deze site kun je:
 - **Alleen spelen** tegen 3 tot **80 bots**.
@@ -58,7 +58,7 @@ Eerste tot 25 kills wint, daarna start automatisch een nieuwe ronde op de volgen
 Neon Arena, Haven (dokken bij zonsondergang), Ruines (woestijntempel), Nachtstad (neon stad in de nacht) en **Groendal**: een enorme map van 400 x 400 m met heuvels, bos, een dorp met huizen waar je in kunt, een kerk, supermarkt, tankstation, boerderij en een meer. Op Groendal spring je uit de lucht. Klik in de lobby op de map om zelf te kiezen; na elke ronde gaat het spel naar de volgende.
 
 ## VR
-Met een VR-bril (bijv. Meta Quest) open je **https://funfactory5.github.io/neon-arena/** in de browser van de bril en druk je op **🥽 VR**. PC-VR werkt in Chrome of Edge.
+Met een VR-bril (bijv. Meta Quest) open je **https://neonarena.ctx.cl/** in de browser van de bril en druk je op **🥽 VR**. PC-VR werkt in Chrome of Edge.
 - Om je heen kijken: gewoon je hoofd draaien.
 - Het geweer zit in je **rechterhand**; je richt door je hand te bewegen en schiet met de **trekker**. De controller trilt bij elk schot.
 - **Linker stick** lopen (stick indrukken = sprinten), **rechter stick** links/rechts = draaien in stapjes.
