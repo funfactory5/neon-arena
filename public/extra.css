@@ -68,3 +68,35 @@ button.mapcard:hover { transform: translateY(-2px); border-color: var(--accent);
 /* VR-knop */
 #vrbtn { display: block; margin: 0 0 10px auto; padding: 10px 22px; font-family: inherit; font-size: 18px; font-weight: 900; letter-spacing: 2px; color: #04131a; background: linear-gradient(180deg, #7ff0ff, #2ec4ff); border: none; border-radius: 10px; cursor: pointer; box-shadow: 0 6px 24px rgba(46,200,255,.45); }
 #vrbtn.hidden { display: none; }
+
+/* ---------- inventory, loot en heals */
+#hotbar { position: absolute; right: 36px; bottom: 132px; display: flex; gap: 6px; }
+#hotbar .slot { position: relative; width: 66px; height: 62px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(165deg, color-mix(in srgb, var(--r) 60%, #0b0f15) 0%, rgba(10, 14, 20, .78) 80%);
+  border: 2px solid rgba(255, 255, 255, .14); transition: transform .12s, border-color .12s; }
+#hotbar .slot.empty { background: rgba(10, 14, 20, .42); }
+#hotbar .slot.sel { border-color: #fff; transform: translateY(-8px); box-shadow: 0 0 16px color-mix(in srgb, var(--r) 70%, transparent); }
+#hotbar .slot b { position: absolute; left: 5px; top: 2px; font-size: 11px; color: #c9d3de; }
+#hotbar .slot em { position: absolute; right: 5px; bottom: 2px; font-size: 12px; font-style: normal; font-weight: 800; text-shadow: 0 1px 2px #000; }
+#hotbar .slot svg { width: 54px; height: 30px; color: #f2f5f8; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .8)); }
+#hotbar .slot .hi { font-size: 28px; }
+#invhelp { position: absolute; right: 36px; bottom: 208px; font-size: 11px; color: rgba(220, 230, 240, .55); letter-spacing: .5px; }
+#weaponname span { font-weight: 800; }
+.shrow { display: flex; justify-content: space-between; align-items: baseline; color: #7cc4ff; font-weight: 800; }
+#shnum { font-size: 18px; color: #8fd0ff; }
+#shbar { position: relative; height: 6px; margin: 4px 0 8px; background: rgba(255, 255, 255, .12); border-radius: 4px; overflow: hidden; transform: skewX(-20deg); }
+#shfill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, #2e7dff, #63d4ff); box-shadow: 0 0 8px #3aa0ff; transition: width .2s; }
+#pickup { position: absolute; left: 50%; top: 63%; transform: translateX(-50%); background: rgba(8, 11, 16, .8); padding: 8px 14px; border-radius: 6px;
+  font-size: 15px; border-left: 4px solid var(--r, #fff); white-space: nowrap; }
+#pickup b { color: var(--r, #fff); }
+#pickup kbd { display: inline-block; background: #fff; color: #000; border-radius: 4px; padding: 0 7px; margin-right: 9px; font: 800 13px inherit; }
+#healui { position: absolute; left: 50%; top: 57%; transform: translateX(-50%); width: 240px; text-align: center; font-weight: 700; font-size: 13px; text-shadow: 0 1px 2px #000; }
+#healui .bar { height: 6px; background: rgba(255, 255, 255, .15); border-radius: 3px; overflow: hidden; margin-top: 5px; }
+#healfill { height: 100%; width: 0; background: linear-gradient(90deg, #4be07a, #8dffb0); }
+#toast { position: absolute; left: 50%; top: 69%; transform: translateX(-50%); opacity: 0; transition: opacity .2s; font-weight: 700; color: #fff3d0; text-shadow: 0 1px 3px #000; }
+#toast.show { opacity: 1; }
+#scope { position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(circle at center, transparent 0, transparent 34vh, rgba(0, 0, 0, .97) calc(34vh + 2px)); }
+#scope::before, #scope::after { content: ''; position: absolute; background: rgba(0, 0, 0, .85); }
+#scope::before { left: 50%; top: 16vh; height: 68vh; width: 1.5px; }
+#scope::after { top: 50%; left: calc(50% - 34vh); width: 68vh; height: 1.5px; }

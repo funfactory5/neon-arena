@@ -28,13 +28,21 @@
   </div>
   <canvas id="minimap" width="180" height="180"></canvas>
   <div id="bottomleft">
+    <div class="shrow"><span class="hplabel" data-i18n="shield"></span><span id="shnum">0</span></div>
+    <div id="shbar"><div id="shfill"></div></div>
     <div class="hplabel">HP</div>
     <div id="hpnum">100</div>
     <div id="hpbar"><div id="hpfill"></div><div id="hpghost"></div></div>
   </div>
+  <div id="hotbar"></div>
+  <div id="invhelp" data-i18n="invHelp"></div>
+  <div id="pickup" class="hidden"></div>
+  <div id="healui" class="hidden"><span id="healtxt"></span><div class="bar"><div id="healfill"></div></div></div>
+  <div id="toast"></div>
+  <div id="scope" class="hidden"></div>
   <div id="bottomright">
     <div id="weaponname">VX-9 PULSE RIFLE</div>
-    <div id="ammo"><span id="mag">30</span><small>/ ∞</small></div>
+    <div id="ammo"><span id="mag">30</span><small id="reserve">/ 0</small></div>
     <div id="reloadhint" data-i18n="reload"></div>
   </div>
   <div id="popup"></div>

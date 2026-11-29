@@ -12,6 +12,7 @@ import { getTextureSet, addBoxUVs } from './textures.js';
 import { initAudio, sfx, updateListener, setVolume, setLowPower } from './audio.js';
 import { initLoot, applySkin, applyOutfit, untrackSkin, tickSkins, reward, profile, EMOTES, EMOTE_IDS, ownedEmotes, setSaveHook, replaceProfile } from './loot.js';
 import { t as tr, applyI18n, lang, LANGS, setLang } from './i18n.js';
+import { WEAPONS, WEAPON_IDS, HEALS, HEAL_IDS, AMMO, LOOT_RAR, RELOAD_MULT, START_AMMO, SLOTS as INV_SLOTS } from './items.js';
 import { createLocalServer } from './localserver.js';
 import { createParty } from './party.js';
 import * as cloud from './cloud.js';
@@ -619,6 +620,7 @@ const me = {
   onGround: false, crouch: false, height: P.height, eyeH: P.eye, eyeSmooth: P.eye,
   hp: 100, alive: false, ammo: W.mag, reloading: 0, fireCd: 0, ads: 0, sprinting: false,
   recoil: 0, recoilYaw: 0, spread: 0, stepT: 0, lastDamage: 0, kills: 0, lastKillTime: 0, multi: 0,
+  sh: 0, switchT: 0, healing: null, healT: 0, healMax: 1, reloadMax: 1.6,
 };
 const keys = {};
 let mouseDown = false, rightDown = false, locked = false, chatOpen = false, started = false;
@@ -626,12 +628,22 @@ let mouseDown = false, rightDown = false, locked = false, chatOpen = false, star
 let vmGun, viewModel, vmMag, vmMagBase, muzzleNode;
 function buildViewModel() {
   viewModel = new THREE.Group();
-  const g = weaponTemplate.clone(true);
-  g.traverse((o) => {
-    if (o.isMesh) {
-      o.castShadow = false; o.receiveShadow = false;
-    }
-  });
+  vmCam.add(viewModel);
+  setViewItem({ k: 'w', t: 'ar', r: 0 });
+}
+// het wapen of de heal in je hand (eerste persoon)
+function setViewItem(s) {
+  if (vmGun) { vmGun.parent?.remove(vmGun); untrackSkin(vmGun); vmGun = null; }
+  vmMag = null; vmMagBase = null; muzzleNode = null;
+  if (!s) return;
+  if (s.k !== 'w') {
+    const h = new THREE.Group(), m = buildHeal(s.t);
+    m.scale.setScalar(0.55); m.rotation.set(0.35, 0.6, 0); m.position.set(-0.03, 0.03, -0.06);
+    h.add(m); viewModel.add(h); vmGun = h;
+    return;
+  }
+  const g = buildGun(s.t);
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
   g.scale.setScalar(VM_SCALE);
   vmGun = g;
   applySkin(g, profile.skin, settings.hue);
@@ -652,7 +664,6 @@ function buildViewModel() {
   muzzleNode = g.getObjectByName('MuzzlePoint') || g;
   muzzleNode.add(muzzleFlash);
   muzzleFlash.scale.setScalar(0.18 / VM_SCALE);
-  vmCam.add(viewModel);
 }
 
 // ================================================================ botsingen
@@ -725,7 +736,7 @@ function physics(dt) {
 
   me.sprinting = !chatOpen && keys.ShiftLeft && fwd > 0 && !me.crouch && me.ads < 0.3 && me.reloading <= 0;
   let speed = me.crouch ? P.crouchSpeed : me.sprinting ? P.sprint : P.walk;
-  if (me.ads > 0.5) speed = Math.min(speed, P.adsSpeed);
+  if (me.ads > 0.5 || me.healing) speed = Math.min(speed, P.adsSpeed);
 
   const v = me.vel;
   if (me.onGround) {
@@ -847,93 +858,118 @@ function muzzleWorld() {
 }
 
 function shoot() {
-  me.fireCd = W.interval;
-  me.ammo--;
-  updateAmmo();
-  sfx.shot(null);
+  const w = curW(), s = curSlot();
+  me.fireCd = w.rate;
+  me.ammo--; inv.mags[inv.sel] = me.ammo;
+  updateAmmo(); renderHotbar();
+  sfx.shot(null, s.t);
 
+  const ads = me.ads > 0.6, multi = w.pellets > 1;
   const moving = Math.hypot(me.vel.x, me.vel.z);
-  const spread = (me.ads > 0.6 ? 0.0012 : 0.012) + Math.min(moving / 8, 1) * (me.ads > 0.6 ? 0.008 : 0.025) + (me.onGround ? 0 : 0.05) + me.spread;
-  me.spread = Math.min(me.spread + (me.ads > 0.6 ? 0.0015 : 0.004), 0.03);
+  const spread = (ads ? w.ads : w.spread) + Math.min(moving / 8, 1) * (ads ? 0.008 : 0.025) * (multi ? 0.3 : 1) + (me.onGround ? 0 : 0.05) + me.spread;
+  if (!multi) me.spread = Math.min(me.spread + (ads ? 0.0015 : 0.004) * (w.auto ? 1 : 1.6), 0.03);
 
   camera.updateMatrixWorld();
-  const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
-  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
-  const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
-  dir.addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize();
-  ray.set(camera.getWorldPosition(new THREE.Vector3()), dir);
+  let q = camera.quaternion, origin = camera.getWorldPosition(new THREE.Vector3());
   if (vrOn() && vr.gun) {
     // in VR schiet je vanuit de loop van het geweer in je hand
-    const q = vr.gun.getWorldQuaternion(new THREE.Quaternion());
-    const d2 = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
-    const r2 = new THREE.Vector3(1, 0, 0).applyQuaternion(q), u2 = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
-    d2.addScaledVector(r2, Math.cos(a) * r * 0.6).addScaledVector(u2, Math.sin(a) * r * 0.6).normalize();
-    dir.copy(d2);
-    ray.set(vr.muzzle.getWorldPosition(new THREE.Vector3()), dir);
-    vr.haptic?.(0.5, 35);
+    q = vr.gun.getWorldQuaternion(new THREE.Quaternion());
+    origin = vr.muzzle.getWorldPosition(new THREE.Vector3());
+    vr.haptic?.(multi || w.scope ? 0.9 : 0.5, multi || w.scope ? 60 : 35);
   }
-
-  const world = raycastWorld(ray, W.range);
-  let hitPlayer = null, hitHead = false, best = world.dist;
-  for (const rp of remotes.values()) {
-    if (!rp.alive || !rp.model.visible) continue;
-    const { body, head } = playerBoxes(rp);
-    if (ray.intersectBox(head, tmpV)) { const d = tmpV.distanceTo(ray.origin); if (d < best) { best = d; hitPlayer = rp; hitHead = true; } }
-    if (ray.intersectBox(body, tmpV)) { const d = tmpV.distanceTo(ray.origin); if (d < best - 0.05) { best = d; hitPlayer = rp; hitHead = false; } }
+  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q), right = new THREE.Vector3(1, 0, 0).applyQuaternion(q), up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+  const from = vrOn() && vr.muzzle ? origin.clone() : muzzleWorld();
+  const seq = ++shotSeq, hits = new Map(), ends = [];
+  for (let i = 0; i < w.pellets; i++) {
+    const a = Math.random() * Math.PI * 2, r = (multi ? 0.3 + Math.random() * 0.7 : Math.sqrt(Math.random())) * spread * (vrOn() ? 0.6 : 1);
+    const dir = fwd.clone().addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize();
+    ray.set(origin, dir);
+    const world = raycastWorld(ray, w.range);
+    let hitPlayer = null, hitHead = false, best = world.dist;
+    for (const rp of remotes.values()) {
+      if (!rp.alive || !rp.model.visible) continue;
+      const { body, head } = playerBoxes(rp);
+      if (ray.intersectBox(head, tmpV)) { const d = tmpV.distanceTo(ray.origin); if (d < best) { best = d; hitPlayer = rp; hitHead = true; } }
+      if (ray.intersectBox(body, tmpV)) { const d = tmpV.distanceTo(ray.origin); if (d < best - 0.05) { best = d; hitPlayer = rp; hitHead = false; } }
+    }
+    const end = ray.at(best, new THREE.Vector3());
+    if (i < 5) { spawnTracer(from, end); ends.push([end.x, end.y, end.z].map((v) => +v.toFixed(2))); }
+    if (hitPlayer) {
+      const k = hitPlayer.id + (hitHead ? 'h' : 'b');
+      const e = hits.get(k) || { id: hitPlayer.id, head: hitHead, n: 0 };
+      e.n++; hits.set(k, e);
+      const c = hitPlayer.color;
+      burst(end, dir.clone().negate(), hitHead ? 20 : 10, [c.r * 6, c.g * 6, c.b * 6], 4, 0.4, 6);
+    } else if (world.box || world.normal) {
+      const n = world.normal || boxNormal(end, world.box);
+      burst(end, n, multi ? 4 : 10, [5, 2.6, 0.8], 6, 0.3, 12);
+      if (!multi || i < 3) { burst(end, n, 4, [0.5, 0.45, 0.4], 1.5, 0.6, 2); addDecal(end, n); }
+      if (i === 0) sfx.impact(end);
+    }
   }
-  const end = ray.at(best, new THREE.Vector3());
-  const from = vrOn() && vr.muzzle ? vr.muzzle.getWorldPosition(new THREE.Vector3()) : muzzleWorld();
-  spawnTracer(from, end);
-  net({ t: 'shot', o: [from.x, from.y, from.z].map(v => +v.toFixed(2)), e: [end.x, end.y, end.z].map(v => +v.toFixed(2)) });
+  net({ t: 'shot', o: [from.x, from.y, from.z].map((v) => +v.toFixed(2)), e: multi ? ends : ends[0], w: s.t });
+  let any = false, anyHead = false;
+  for (const h of hits.values()) { net({ t: 'hit', target: h.id, head: h.head, n: h.n, s: seq }); any = true; anyHead ||= h.head; }
+  if (any) { showHitmarker(anyHead ? 'head' : ''); sfx.hit(anyHead); }
 
-  if (hitPlayer) {
-    net({ t: 'hit', target: hitPlayer.id, head: hitHead });
-    const c = hitPlayer.color;
-    burst(end, dir.clone().negate(), hitHead ? 26 : 14, [c.r * 6, c.g * 6, c.b * 6], 4, 0.4, 6);
-    showHitmarker(hitHead ? 'head' : '');
-    sfx.hit(hitHead);
-  } else if (world.box || world.normal) {
-    const n = world.normal || boxNormal(end, world.box);
-    burst(end, n, 10, [5, 2.6, 0.8], 6, 0.3, 12);
-    burst(end, n, 4, [0.5, 0.45, 0.4], 1.5, 0.6, 2);
-    addDecal(end, n);
-    sfx.impact(end);
-  }
-
-  // terugslag
-  const kick = me.ads > 0.6 ? 0.55 : 1;
+  // terugslag (sterker bij zware wapens)
+  const kick = (ads ? 0.55 : 1) * (w.recoil / 0.013);
   me.recoil += (0.013 + Math.random() * 0.006) * kick * (me.crouch ? 0.7 : 1);
-  me.recoilYaw += (Math.random() - 0.45) * 0.008 * kick;
-  vmState.kick = 1;
-  muzzleFlash.visible = true; muzzleFlash.material.rotation = Math.random() * 6.28;
-  flashT = 0.035; muzzleFlash.scale.setScalar((0.14 + Math.random() * 0.1) / VM_SCALE);
+  me.recoilYaw += (Math.random() - 0.45) * 0.008 * Math.min(kick, 2);
+  vmState.kick = Math.min(2.2, 0.6 + kick * 0.4);
+  if (muzzleNode) {
+    muzzleFlash.visible = true; muzzleFlash.material.rotation = Math.random() * 6.28;
+    flashT = 0.035; muzzleFlash.scale.setScalar((0.14 + Math.random() * 0.1) * (multi || w.scope ? 1.6 : 1) / VM_SCALE);
+  }
   vmFlash.intensity = 1.2; worldFlash.intensity = 5;
   worldFlash.position.copy(from);
 }
 let flashT = 0;
 
 function startReload() {
-  if (me.reloading > 0 || me.ammo === W.mag || !me.alive) return;
-  me.reloading = W.reload;
+  const w = curW();
+  if (!w || me.reloading > 0 || me.ammo >= w.mag || !me.alive) return;
+  if (inv.ammo[w.ammo] <= 0) { toast(tr('noAmmo')); return; }
+  me.reloadMax = me.reloading = w.reload * RELOAD_MULT[curRar()];
   sfx.reload();
 }
 
 function updateWeapon(dt) {
   me.fireCd -= dt;
+  if (me.switchT > 0) me.switchT -= dt;
+  const w = curW(), s = curSlot();
   if (me.reloading > 0) {
     me.reloading -= dt;
-    if (me.reloading <= 0) { me.ammo = W.mag; updateAmmo(); }
+    if (me.reloading <= 0 && w) {
+      const take = Math.min(w.mag - me.ammo, inv.ammo[w.ammo]);
+      me.ammo += take; inv.ammo[w.ammo] -= take; inv.mags[inv.sel] = me.ammo;
+      updateAmmo(); renderHotbar();
+    }
   }
-  const canShoot = me.alive && locked && !chatOpen && me.reloading <= 0 && !me.sprinting;
-  if (mouseDown && canShoot) {
-    if (me.ammo <= 0) { if (me.fireCd <= 0) { sfx.empty(); me.fireCd = 0.3; startReload(); } }
-    else if (me.fireCd <= 0) shoot();
+  const ready = me.alive && locked && !chatOpen && !me.sprinting && me.switchT <= 0 && !me.dance && !me.drop;
+  if (s?.k === 'h') {
+    if (clickQueued && ready) startHeal();
+    clickQueued = false;
+  } else if (w) {
+    const trigger = w.auto ? mouseDown : clickQueued;
+    if (trigger && ready && me.reloading <= 0) {
+      if (me.ammo <= 0) { if (me.fireCd <= 0) { sfx.empty(); me.fireCd = 0.3; startReload(); } }
+      else if (me.fireCd <= 0) shoot();
+    }
+    if (!w.auto && (me.fireCd <= 0.12 || !mouseDown)) clickQueued = false; // klik even onthouden als je net te vroeg klikt
+    // leeg: automatisch herladen
+    if (me.alive && me.ammo <= 0 && me.reloading <= 0 && me.fireCd <= 0 && inv.ammo[w.ammo] > 0 && !mouseDown) startReload();
+  } else clickQueued = false;
+  if (me.healing) {
+    me.healT -= dt;
+    $('healfill').style.width = `${(1 - me.healT / me.healMax) * 100}%`;
+    if (!me.alive || curSlot()?.t !== me.healing) cancelHeal();
+    else if (me.healT <= 0) finishHeal();
   }
   me.spread = Math.max(0, me.spread - dt * 0.05);
   // ADS
-  const wantAds = rightDown && me.alive && me.reloading <= 0 && !me.sprinting;
-  me.ads += ((wantAds ? 1 : 0) - me.ads) * Math.min(1, dt * 14);
+  const wantAds = rightDown && me.alive && me.reloading <= 0 && !me.sprinting && !!w;
+  me.ads += ((wantAds ? 1 : 0) - me.ads) * Math.min(1, dt * (w?.scope ? 10 : 14));
   // recoil herstel (camera)
   const rec = me.recoil * Math.min(1, dt * 9);
   me.recoil -= rec;
@@ -949,6 +985,7 @@ function updateWeapon(dt) {
 }
 
 // view-model beweging (sway, bob, recoil, herladen, sprint)
+let scopeOn = false;
 const vmState = { swayX: 0, swayY: 0, bob: 0, kick: 0, sprint: 0, mouseX: 0, mouseY: 0, land: 0 };
 function updateViewModel(dt, t) {
   if (!viewModel) return;
@@ -964,7 +1001,7 @@ function updateViewModel(dt, t) {
   const a = me.ads;
   const bobAmt = (1 - a * 0.85) * Math.min(hs / P.walk, 1.4);
   const hip = new THREE.Vector3(0.115, -0.115, -0.2);
-  const ads = new THREE.Vector3(0, -0.115 * VM_SCALE, -0.15);
+  const ads = new THREE.Vector3(0, -(GUN_SIGHT[curSlot()?.t] ?? 0.115) * VM_SCALE, -0.15);
   const pos = hip.lerp(ads, a);
   pos.x += Math.sin(s.bob) * 0.012 * bobAmt + s.swayX * (1 - a * 0.7);
   pos.y += -Math.abs(Math.cos(s.bob)) * 0.012 * bobAmt + s.swayY * (1 - a * 0.7) + Math.sin(t * 1.6) * 0.002 * (1 - a);
@@ -978,7 +1015,7 @@ function updateViewModel(dt, t) {
   ry += s.sprint * 0.7; rx -= s.sprint * 0.25; rz += s.sprint * 0.2;
   // herlaad animatie
   if (me.reloading > 0) {
-    const k = 1 - me.reloading / W.reload;
+    const k = 1 - me.reloading / me.reloadMax;
     const e = Math.sin(Math.min(1, k * 1.15) * Math.PI);
     rx -= e * 0.5; rz += e * 0.55; pos.y -= e * 0.06;
     if (vmMag) {
@@ -987,9 +1024,13 @@ function updateViewModel(dt, t) {
     }
   } else if (vmMag) { vmMag.position.copy(vmMagBase); vmMag.visible = true; }
 
+  pos.y -= Math.max(0, me.switchT) * 0.5; // wisselen: wapen even omlaag
+  if (me.healing) { const e = Math.min(1, (me.healMax - me.healT) * 4); pos.y += e * 0.03; rx += e * 0.4 + Math.sin(t * 9) * 0.03 * e; }
   viewModel.position.copy(pos);
   viewModel.rotation.set(rx, ry, rz);
-  viewModel.visible = me.alive && !me.dance;
+  const scoped = !!curW()?.scope && a > 0.85 && !vrOn();
+  if (scoped !== scopeOn) { scopeOn = scoped; $('scope').classList.toggle('hidden', !scoped); }
+  viewModel.visible = me.alive && !me.dance && !scoped;
   crosshairEl.style.opacity = a > 0.5 || s.sprint > 0.5 ? 0 : 1;
 }
 
@@ -1037,7 +1078,7 @@ function createRemote(id) {
   const root = new THREE.Group();
   root.add(model);
   const rp = {
-    id, root, model, parts, gun, color, buffer: [], renderPos: new THREE.Vector3(), yaw: 0, pitch: 0, anim: 0,
+    id, root, model, parts, gun, color, held: 2, buffer: [], renderPos: new THREE.Vector3(), yaw: 0, pitch: 0, anim: 0,
     hp: 100, alive: false, phase: 0, deathT: 0, lastPos: new THREE.Vector3(), speed: 0, stepT: 0, hue: info.hue,
   };
   root.add(makeNameTag(rp));
@@ -1314,6 +1355,7 @@ function onMessage(m) {
   switch (m.t) {
     case 'welcome':
       myId = me.id = m.id; killsToWin = m.killsToWin;
+      clearLoot();
       setMap(m.map);
       setInfo(m.players);
       $('goal').textContent = tr('firstTo', { n: killsToWin });
@@ -1322,7 +1364,7 @@ function onMessage(m) {
     case 'left': removeRemote(m.id); playerInfo.delete(m.id); updateLeader(); break;
     case 'scores': setInfo(m.scores); break;
     case 'snap':
-      for (const [id, x, y, z, yaw, pitch, anim, hp, alive] of m.p) {
+      for (const [id, x, y, z, yaw, pitch, anim, hp, alive, held] of m.p) {
         if (id === myId) continue;
         let rp = remotes.get(id) || createRemote(id);
         rp.buffer.push({ t: now, x, y, z, yaw, pitch, anim });
@@ -1330,6 +1372,7 @@ function onMessage(m) {
         rp.hp = hp;
         if (!rp.alive && alive) { rp.buffer = [{ t: now, x, y, z, yaw, pitch, anim }]; rp.lastPos.set(x, y, z); }
         rp.alive = !!alive;
+        if (held != null && held !== rp.held) setRemoteHeld(rp, held);
       }
       break;
     case 'spawn':
@@ -1339,7 +1382,8 @@ function onMessage(m) {
         if (vrOn()) vr.turn = m.yaw;
         me.drop = !!m.drop;
         $('dropui').classList.toggle('hidden', !me.drop);
-        me.hp = 100; me.alive = true; me.ammo = W.mag; me.reloading = 0;
+        me.hp = 100; me.sh = 0; me.alive = true; me.reloading = 0; cancelHeal();
+        resetInvOnSpawn();
         updateHp(); updateAmmo();
         $('dead').classList.add('hidden');
         sfx.spawn();
@@ -1350,11 +1394,15 @@ function onMessage(m) {
       break;
     case 'shot': {
       const rp = remotes.get(m.id);
-      const o = new THREE.Vector3(...m.o), e = new THREE.Vector3(...m.e);
+      const o = new THREE.Vector3(...m.o);
       const col = rp ? new THREE.Color().setHSL(rp.hue / 360, 1, 0.6).multiplyScalar(5) : null;
-      spawnTracer(o, e, col);
-      if (o.distanceTo(camWorld) < 150 && now - lastShotSnd > 35) { lastShotSnd = now; sfx.shot(o); }
-      burst(e, o.clone().sub(e).normalize(), 6, [5, 2.6, 0.8], 5, 0.25, 12);
+      for (const ep of (Array.isArray(m.e?.[0]) ? m.e : [m.e]).slice(0, 5)) {
+        if (!Array.isArray(ep)) continue;
+        const e = new THREE.Vector3(...ep);
+        spawnTracer(o, e, col);
+        burst(e, o.clone().sub(e).normalize(), 6, [5, 2.6, 0.8], 5, 0.25, 12);
+      }
+      if (o.distanceTo(camWorld) < (m.w === 'sniper' ? 260 : 150) && now - lastShotSnd > 35) { lastShotSnd = now; sfx.shot(o, m.w); }
       const l = remoteFlashes[remoteFlashIdx++ % remoteFlashes.length];
       l.position.copy(o); l.intensity = 6;
       if (rp) rp.lastShot = now;
@@ -1362,7 +1410,7 @@ function onMessage(m) {
     }
     case 'dmg':
       if (m.target === myId) {
-        me.hp = m.hp; updateHp();
+        me.hp = m.hp; if (Number.isFinite(m.sh)) me.sh = m.sh; cancelHeal(); updateHp();
         sfx.hurt();
         me.lastDamage = now;
         damageIndicator(m.from);
@@ -1375,7 +1423,7 @@ function onMessage(m) {
       setInfo(m.scores);
       addKillFeed(m.killer, m.victim, m.head);
       if (m.victim === myId) {
-        me.alive = false; me.hp = 0; updateHp();
+        me.alive = false; me.hp = 0; me.sh = 0; updateHp(); onMyDeath();
         stopDance();
         sfx.death();
         const k = playerInfo.get(m.killer);
@@ -1418,6 +1466,28 @@ function onMessage(m) {
       addChat('', tr('newRound', { m: mapNames[m.map] || m.map }));
       streakPopup(mapNames[m.map] || '');
       break;
+    case 'inv': onInv(m); break;
+    case 'ammo':
+      inv.ammo[m.a] = Math.min(999, (inv.ammo[m.a] || 0) + m.n);
+      updateAmmo(); sfx.pickup?.();
+      toast(`+${m.n} ${tr('a_' + m.a)}`);
+      break;
+    case 'loot': clearLoot(); m.l.forEach(addLoot); nearLoot = null; break;
+    case 'lootAdd': m.l.forEach(addLoot); break;
+    case 'lootDel': {
+      const o = delLoot(m.id);
+      if (o && m.c) {
+        const p = new THREE.Vector3(o.it.x, o.it.y + 0.6, o.it.z);
+        burst(p, new THREE.Vector3(0, 1, 0), 40, [6, 4, 1], 5, 0.8, 6);
+        if (p.distanceTo(camWorld) < 40) sfx.chest?.(p);
+      } else if (m.by === myId) sfx.pickup?.();
+      if (nearLoot && nearLoot.it.id === m.id) { nearLoot = null; nearT = 0; $('pickup').classList.add('hidden'); }
+      break;
+    }
+    case 'heal':
+      if (m.id === myId) { me.hp = m.hp; me.sh = m.sh; updateHp(); }
+      else { const rp = remotes.get(m.id); if (rp) rp.hp = m.hp; }
+      break;
     case 'pong': {
       const rtt = Math.round(now - m.c);
       net({ t: 'rtt', v: rtt });
@@ -1437,11 +1507,20 @@ function updateHp() {
   $('hpfill').style.width = hp + '%';
   $('hpghost').style.width = hp + '%';
   $('hpfill').classList.toggle('low', hp <= 35);
+  const sh = Math.max(0, me.sh || 0);
+  $('shnum').textContent = sh;
+  $('shfill').style.width = sh + '%';
 }
 function updateAmmo() {
+  const w = curW(), s = curSlot();
+  $('ammo').style.visibility = w ? 'visible' : 'hidden';
+  $('weaponname').innerHTML = s ? `<span style="color:${LOOT_RAR[s.r]}">${esc(itemName(s.k === 'h' ? { ...s } : s))}</span>` : '';
+  if (!w) { $('reloadhint').classList.remove('show'); return; }
   $('mag').textContent = me.ammo;
-  $('ammo').classList.toggle('low', me.ammo <= 8);
-  $('reloadhint').classList.toggle('show', me.ammo <= 8 && me.reloading <= 0);
+  $('reserve').textContent = `/ ${inv.ammo[w.ammo]}`;
+  const low = me.ammo <= Math.ceil(w.mag * 0.25);
+  $('ammo').classList.toggle('low', low);
+  $('reloadhint').classList.toggle('show', low && me.reloading <= 0 && inv.ammo[w.ammo] > 0);
 }
 let hitT = 0;
 function showHitmarker(kind) {
@@ -1507,6 +1586,13 @@ function drawMinimap(now) {
     mm.fillStyle = `hsl(${rp.hue},100%,60%)`;
     mm.beginPath(); mm.arc((rp.renderPos.x - me.pos.x) * R, (rp.renderPos.z - me.pos.z) * R, 9, 0, Math.PI * 2); mm.fill();
   }
+  // kisten in de buurt
+  mm.fillStyle = '#ffb52e';
+  for (const o of lootObjs.values()) {
+    if (o.it.k !== 'c') continue;
+    const x = (o.it.x - me.pos.x) * R, y = (o.it.z - me.pos.z) * R;
+    if (x * x + y * y < (95 / zoom) ** 2) mm.fillRect(x - 6, y - 6, 12, 12);
+  }
   mm.restore();
   // zelf
   mm.fillStyle = '#fff';
@@ -1529,6 +1615,9 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Tab') { e.preventDefault(); renderScoreboard(); $('scoreboard').classList.remove('hidden'); }
   if (e.code === 'KeyT' || e.code === 'Enter') { e.preventDefault(); openChat(); return; }
   if (e.code === 'KeyR') startReload();
+  if (/^Digit[1-5]$/.test(e.code)) selectSlot(+e.code.slice(5) - 1);
+  if (e.code === 'KeyE' && !e.repeat) tryPickup();
+  if (e.code === 'KeyG' && !e.repeat && curSlot()) net({ t: 'drop' });
   if (e.code === 'KeyB' && !e.repeat && me.alive) openWheel();
   if (['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyC', 'ShiftLeft'].includes(e.code)) e.preventDefault();
   keys[e.code] = true;
@@ -1544,7 +1633,7 @@ function closeChat() { chatOpen = false; $('chat').classList.remove('open'); $('
 addEventListener('mousemove', (e) => {
   if (!locked || !me.alive) return;
   if (wheel.open) { moveWheel(e.movementX, e.movementY); return; }
-  const s = 0.0022 * settings.sens * (1 - me.ads * 0.45);
+  const s = 0.0022 * settings.sens * (1 - me.ads * 0.45) * (scopeOn ? 0.3 : 1);
   me.yaw -= e.movementX * s;
   me.pitch -= e.movementY * s;
   me.pitch = Math.max(-1.55, Math.min(1.55, me.pitch));
@@ -1553,11 +1642,12 @@ addEventListener('mousemove', (e) => {
 addEventListener('mousedown', (e) => {
   if (!locked) return;
   if (me.dance) stopDance();
-  if (e.button === 0) mouseDown = true;
+  if (e.button === 0) { mouseDown = true; clickQueued = true; }
   if (e.button === 2) rightDown = true;
 });
 addEventListener('mouseup', (e) => { if (e.button === 0) mouseDown = false; if (e.button === 2) rightDown = false; });
 addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('wheel', (e) => { if (locked && started && !wheel.open && Math.abs(e.deltaY) > 2) selectSlot(inv.sel + Math.sign(e.deltaY)); }, { passive: true });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseDown = rightDown = false; });
 
 // "locked" = je bent in het spel (menu weg). "captured" = muis is echt vastgezet door de browser.
@@ -1952,6 +2042,291 @@ async function startMatch() {
   }
 }
 
+// ================================================================ wapens, loot en inventory
+// vormen van de wapens: [onderdeel, materiaal, x, y, z, breedte, hoogte, lengte, kanteling, gespiegeld]
+// (voorkant = -z, oorsprong = bij de trekker, zelfde maat als het geweer uit Blender)
+const GUN_SHAPES = {
+  pistol: { sight: 0.072, muzzle: [0, 0.035, -0.2], parts: [
+    ['', 'M', 0, 0.035, -0.07, 0.036, 0.045, 0.25], ['', 'P', 0, 0.0, -0.05, 0.034, 0.03, 0.2],
+    ['', 'P', 0, -0.07, 0.03, 0.032, 0.12, 0.05, 0.25], ['Magazine', 'P', 0, -0.125, 0.045, 0.028, 0.025, 0.045, 0.25],
+    ['', 'A', 0.0185, 0.035, -0.09, 0.003, 0.01, 0.15, 0, 1], ['', 'M', 0, 0.064, -0.18, 0.006, 0.014, 0.01],
+    ['', 'M', 0, 0.064, 0.04, 0.02, 0.014, 0.01], ['', 'M', 0, -0.03, -0.01, 0.008, 0.03, 0.05]] },
+  smg: { sight: 0.08, muzzle: [0, 0.025, -0.37], parts: [
+    ['', 'M', 0, 0.02, -0.08, 0.05, 0.07, 0.32], ['', 'M', 0, 0.062, -0.08, 0.03, 0.014, 0.26],
+    ['', 'M', 0, 0.025, -0.29, 0.024, 0.024, 0.13], ['Magazine', 'P', 0, -0.1, -0.11, 0.028, 0.17, 0.045, 0.08],
+    ['', 'P', 0, -0.07, 0.04, 0.032, 0.1, 0.045, 0.25], ['', 'M', 0, 0.02, 0.17, 0.018, 0.03, 0.18],
+    ['', 'P', 0, 0.0, 0.26, 0.03, 0.08, 0.02], ['', 'A', 0.026, 0.02, -0.1, 0.003, 0.02, 0.2, 0, 1],
+    ['', 'P', 0, -0.04, -0.2, 0.028, 0.06, 0.03]] },
+  shotgun: { sight: 0.075, muzzle: [0, 0.045, -0.68], parts: [
+    ['', 'M', 0, 0.02, -0.04, 0.056, 0.08, 0.3], ['', 'M', 0, 0.045, -0.42, 0.034, 0.034, 0.5],
+    ['', 'M', 0, 0.005, -0.38, 0.028, 0.028, 0.42], ['Pump', 'T', 0, 0.0, -0.36, 0.05, 0.05, 0.18],
+    ['', 'T', 0, -0.02, 0.24, 0.05, 0.1, 0.28, -0.12], ['', 'T', 0, -0.06, 0.06, 0.034, 0.09, 0.05, 0.3],
+    ['', 'A', 0.0295, 0.02, -0.04, 0.003, 0.02, 0.2, 0, 1], ['Magazine', 'P', 0, -0.025, -0.12, 0.03, 0.02, 0.06],
+    ['', 'A', 0, 0.066, -0.66, 0.008, 0.008, 0.008]] },
+  sniper: { sight: 0.11, muzzle: [0, 0.03, -0.88], parts: [
+    ['', 'M', 0, 0.02, -0.05, 0.054, 0.075, 0.38], ['', 'M', 0, 0.03, -0.52, 0.026, 0.026, 0.62],
+    ['', 'M', 0, 0.03, -0.84, 0.04, 0.035, 0.06], ['', 'P', 0, 0.11, -0.08, 0.044, 0.044, 0.32],
+    ['', 'M', 0, 0.075, 0.0, 0.03, 0.03, 0.02], ['', 'M', 0, 0.075, -0.16, 0.03, 0.03, 0.02],
+    ['', 'L', 0, 0.11, 0.081, 0.036, 0.036, 0.004], ['', 'L', 0, 0.11, -0.241, 0.04, 0.04, 0.004],
+    ['', 'T', 0, -0.01, 0.3, 0.05, 0.11, 0.34], ['', 'T', 0, 0.05, 0.26, 0.04, 0.03, 0.2],
+    ['', 'T', 0, -0.07, 0.06, 0.034, 0.1, 0.05, 0.3], ['Magazine', 'P', 0, -0.05, -0.04, 0.034, 0.06, 0.08],
+    ['', 'M', 0.04, 0.04, 0.02, 0.03, 0.012, 0.012], ['', 'A', 0.028, 0.02, -0.1, 0.003, 0.02, 0.24, 0, 1]] },
+};
+const GUN_SIGHT = { ar: 0.115, pistol: 0.072, smg: 0.08, shotgun: 0.075, sniper: 0.11 };
+// zijaanzicht van het Blender-geweer voor het icoontje: [vooruit, omhoog, lengte, hoogte]
+const AR_ICON = [[0.04, 0, 0.36, 0.085], [0.31, 0, 0.22, 0.072], [0.5, 0.005, 0.36, 0.022], [0.67, 0.005, 0.07, 0.038], [0.1, -0.1, 0.07, 0.14],
+  [-0.07, -0.085, 0.048, 0.11], [-0.2, 0, 0.12, 0.04], [-0.3, -0.012, 0.12, 0.1], [0.02, 0.085, 0.07, 0.02], [0.06, 0.1, 0.04, 0.022]];
+const MATN = { M: 'GunMetal', P: 'GunPolymer', T: 'GunTan', A: 'GunAccent', L: 'GunLens' };
+const gunMats = {};
+function gunMat(k) {
+  const n = MATN[k];
+  if (!gunMats[n]) {
+    weaponTemplate.traverse((o) => { if (o.isMesh && !gunMats[n] && o.material.name === n) gunMats[n] = o.material; });
+    if (!gunMats[n]) gunMats[n] = new THREE.MeshStandardMaterial({ name: n, color: 0x333333 });
+  }
+  return gunMats[n];
+}
+const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+function buildGun(type) {
+  if (type === 'ar' || !GUN_SHAPES[type]) return weaponTemplate.clone(true);
+  const sh = GUN_SHAPES[type], g = new THREE.Group(), groups = {};
+  for (const [name, mk, cx, cy, cz, sx, sy, sz, rx = 0, mir] of sh.parts) {
+    for (const s of mir ? [1, -1] : [1]) {
+      const m = new THREE.Mesh(boxGeo, gunMat(mk));
+      m.scale.set(sx, sy, sz); m.position.set(cx * s, cy, cz); m.rotation.x = rx;
+      if (name) {
+        let p = groups[name];
+        if (!p) { p = groups[name] = new THREE.Group(); p.name = name; g.add(p); }
+        p.add(m);
+      } else g.add(m);
+    }
+  }
+  const mz = new THREE.Object3D(); mz.name = 'MuzzlePoint'; mz.position.set(...sh.muzzle); g.add(mz);
+  return g;
+}
+const itemMat = (c, e = 0, ei = 0) => new THREE.MeshStandardMaterial({ color: c, emissive: e, emissiveIntensity: ei, roughness: 0.5, metalness: 0.1 });
+const HG = {
+  roll: new THREE.CylinderGeometry(0.045, 0.045, 0.07, 14).rotateZ(Math.PI / 2),
+  sph: new THREE.SphereGeometry(0.055, 14, 10),
+  neck: new THREE.CylinderGeometry(0.016, 0.02, 0.045, 10),
+  jug: new THREE.CylinderGeometry(0.06, 0.065, 0.15, 14),
+};
+const HM = {
+  white: itemMat(0xf2f2ee), red: itemMat(0xe02a2a, 0xe02a2a, 0.4), tan: itemMat(0xd8c7a4), dark: itemMat(0x20262e),
+  blue: itemMat(0x3aa0ff, 0x2a7dff, 1.2), glass: new THREE.MeshStandardMaterial({ color: 0x9fdcff, transparent: true, opacity: 0.45, roughness: 0.05 }),
+  cork: itemMat(0x8a6a44), wood: itemMat(0x6b4a22), gold: itemMat(0xffb52e, 0xffa000, 0.9),
+};
+function mesh(geo, mat, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); return m; }
+function buildHeal(t) {
+  const g = new THREE.Group();
+  if (t === 'bandage') { g.add(mesh(HG.roll, HM.white)); g.add(mesh(boxGeo, HM.tan, 0, -0.035, 0.03, 0.07, 0.004, 0.06)); }
+  else if (t === 'medkit') {
+    g.add(mesh(boxGeo, HM.white, 0, 0, 0, 0.2, 0.14, 0.07));
+    g.add(mesh(boxGeo, HM.red, 0, 0, 0.037, 0.1, 0.03, 0.006)); g.add(mesh(boxGeo, HM.red, 0, 0, 0.037, 0.03, 0.1, 0.006));
+    g.add(mesh(boxGeo, HM.dark, 0, 0.08, 0, 0.08, 0.02, 0.03));
+  } else if (t === 'shield') {
+    g.add(mesh(HG.sph, HM.blue)); g.add(mesh(HG.neck, HM.glass, 0, 0.065, 0)); g.add(mesh(HG.neck, HM.cork, 0, 0.095, 0, 0.9, 0.5, 0.9));
+  } else {
+    g.add(mesh(HG.jug, HM.blue)); g.add(mesh(HG.neck, HM.glass, 0, 0.1, 0, 1.4, 1, 1.4)); g.add(mesh(HG.neck, HM.dark, 0, 0.13, 0, 1.6, 0.6, 1.6));
+  }
+  return g;
+}
+function buildAmmo(t) {
+  const g = new THREE.Group(), c = AMMO[t].color;
+  g.add(mesh(boxGeo, HM.dark, 0, 0, 0, 0.2, 0.1, 0.12));
+  g.add(mesh(boxGeo, itemMat(c, c, 1), 0, 0, 0, 0.204, 0.03, 0.124));
+  g.add(mesh(boxGeo, HM.dark, 0, 0.055, 0, 0.06, 0.015, 0.02));
+  return g;
+}
+function buildChest() {
+  const g = new THREE.Group();
+  g.add(mesh(boxGeo, HM.wood, 0, 0.24, 0, 0.9, 0.48, 0.56));
+  g.add(mesh(boxGeo, HM.wood, 0, 0.56, 0, 0.92, 0.16, 0.58));
+  for (const x of [-0.42, 0.42]) g.add(mesh(boxGeo, HM.gold, x, 0.32, 0, 0.06, 0.66, 0.6));
+  g.add(mesh(boxGeo, HM.gold, 0, 0.48, 0, 0.94, 0.04, 0.6));
+  g.add(mesh(boxGeo, HM.gold, 0, 0.42, 0.29, 0.1, 0.14, 0.03));
+  return g;
+}
+// icoontje (zijaanzicht) voor de hotbar, gemaakt uit dezelfde vormen
+const iconCache = {};
+function gunIcon(t) {
+  if (iconCache[t]) return iconCache[t];
+  const boxes = t === 'ar' ? AR_ICON.map((b) => [...b, 0]) : GUN_SHAPES[t].parts.filter((p) => p[1] !== 'L').map((p) => [-p[4], p[3], p[7], p[6], p[8] || 0]);
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const [f, u, l, h] of boxes) { x0 = Math.min(x0, f - l / 2); x1 = Math.max(x1, f + l / 2); y0 = Math.min(y0, -u - h / 2); y1 = Math.max(y1, -u + h / 2); }
+  const pad = 0.02;
+  const rects = boxes.map(([f, u, l, h, r]) => `<rect x="${(f - l / 2).toFixed(3)}" y="${(-u - h / 2).toFixed(3)}" width="${l}" height="${h}"${r ? ` transform="rotate(${(r * 57.3).toFixed(1)} ${f} ${-u})"` : ''}/>`).join('');
+  return (iconCache[t] = `<svg viewBox="${x0 - pad} ${y0 - pad} ${x1 - x0 + pad * 2} ${y1 - y0 + pad * 2}" preserveAspectRatio="xMidYMid meet"><g fill="currentColor">${rects}</g></svg>`);
+}
+const itemName = (it) => it.k === 'w' ? `${tr('lr' + it.r)} ${tr('w_' + it.t)}` : it.k === 'h' ? `${tr('h_' + it.t)} ×${it.n}` : it.k === 'a' ? `${tr('a_' + it.t)} ×${it.n}` : tr('chest');
+
+// ---------------------------------------------------------------- loot in de wereld
+const lootObjs = new Map(); // id -> { g, holder, it, ph }
+const lootRoot = new THREE.Group(); scene.add(lootRoot);
+const beamGeo = new THREE.CylinderGeometry(0.04, 0.13, 3.2, 8, 1, true).translate(0, 1.6, 0);
+const beamMats = LOOT_RAR.map((c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.4), transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+const glowMats = LOOT_RAR.map((c, i) => new THREE.SpriteMaterial({ map: dotTex, color: new THREE.Color(c).multiplyScalar(i ? 1.6 : 0.8), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+const rarAccent = LOOT_RAR.map((c) => new THREE.MeshStandardMaterial({ name: 'GunAccent', color: c, emissive: c, emissiveIntensity: 0.9, roughness: 0.4 }));
+const modelCache = {};
+function itemModel(k, t) {
+  const key = k + t;
+  if (!modelCache[key]) {
+    const m = k === 'w' ? buildGun(t) : k === 'h' ? buildHeal(t) : k === 'a' ? buildAmmo(t) : buildChest();
+    m.traverse((o) => { if (o.isMesh) { o.castShadow = k === 'c'; o.receiveShadow = false; } });
+    modelCache[key] = m;
+  }
+  return modelCache[key].clone(true);
+}
+function addLoot([id, k, t, r, n, x, y, z]) {
+  if (lootObjs.has(id)) return;
+  const g = new THREE.Group(); g.position.set(x, y, z);
+  const m = itemModel(k, t), holder = new THREE.Group();
+  holder.add(m); g.add(holder);
+  if (k === 'w') { m.rotation.y = Math.PI / 2; m.traverse((o) => { if (o.isMesh && o.material.name === 'GunAccent') o.material = rarAccent[r]; }); }
+  else if (k !== 'c') m.scale.setScalar(k === 'a' ? 1.4 : 1.8);
+  if (k === 'c') {
+    g.rotation.y = id * 1.7;
+    const glow = new THREE.Sprite(glowMats[4]); glow.scale.set(2.4, 2.4, 1); glow.position.y = 0.45; g.add(glow);
+  } else {
+    const glow = new THREE.Sprite(glowMats[r]); glow.scale.set(1.1, 1.1, 1); glow.position.y = 0.1; g.add(glow);
+    if (k === 'w' && r >= 1) g.add(new THREE.Mesh(beamGeo, beamMats[r]));
+  }
+  lootRoot.add(g);
+  lootObjs.set(id, { g, holder, it: { id, k, t, r, n, x, y, z }, ph: Math.random() * 6 });
+}
+function delLoot(id) { const o = lootObjs.get(id); if (!o) return null; lootRoot.remove(o.g); lootObjs.delete(id); return o; }
+function clearLoot() { for (const id of [...lootObjs.keys()]) delLoot(id); }
+
+let lootCullT = 0, nearLoot = null, nearT = 0;
+function updateLoot(dt, t) {
+  lootCullT -= dt;
+  const cull = lootCullT <= 0;
+  if (cull) lootCullT = 0.3;
+  const R2 = (mapBig ? 80 : 60) ** 2;
+  for (const o of lootObjs.values()) {
+    if (cull) { const dx = o.it.x - camWorld.x, dz = o.it.z - camWorld.z; o.g.visible = dx * dx + dz * dz < (o.it.k === 'c' ? R2 * 2.5 : R2); }
+    if (!o.g.visible || o.it.k === 'c') continue;
+    o.holder.rotation.y = t * 1.2 + o.ph;
+    o.holder.position.y = (o.it.k === 'w' ? 0.55 : 0.42) + Math.sin(t * 2 + o.ph) * 0.06;
+  }
+  // wat kun je oppakken?
+  nearT -= dt;
+  if (nearT > 0) return;
+  nearT = 0.08;
+  const best = started && me.alive && !me.drop ? findPickup() : null;
+  if (best !== nearLoot) {
+    nearLoot = best;
+    const el = $('pickup');
+    if (!best) el.classList.add('hidden');
+    else {
+      el.style.setProperty('--r', best.it.k === 'c' ? LOOT_RAR[4] : LOOT_RAR[best.it.r]);
+      el.innerHTML = `<kbd>${vrOn() ? '✊' : 'E'}</kbd>${best.it.k === 'c' ? tr('openChest') : tr('pickUp')} · <b>${esc(itemName(best.it))}</b>`;
+      el.classList.remove('hidden');
+    }
+  }
+}
+function findPickup() {
+  const fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw);
+  let best = null, bs = 1e9;
+  for (const o of lootObjs.values()) {
+    const dx = o.it.x - me.pos.x, dz = o.it.z - me.pos.z, d = Math.hypot(dx, dz);
+    if (d > (o.it.k === 'c' ? 2.8 : 2.4) || Math.abs(o.it.y - me.pos.y) > 2) continue;
+    const s = d - ((dx * fx + dz * fz) / Math.max(d, 0.01)) * 0.8;
+    if (s < bs) { bs = s; best = o; }
+  }
+  return best;
+}
+function tryPickup() { if (nearLoot && me.alive) net({ t: 'pick', id: nearLoot.it.id }); }
+
+// ---------------------------------------------------------------- jouw inventory
+const inv = { slots: [null, null, null, null, null], sel: 0, ammo: { ...START_AMMO }, mags: [0, 0, 0, 0, 0], keys: ['', '', '', '', ''] };
+let equipped = null, clickQueued = false, shotSeq = 0;
+const curSlot = () => inv.slots[inv.sel];
+const curW = () => { const s = curSlot(); return s && s.k === 'w' ? WEAPONS[s.t] : null; };
+const curRar = () => curSlot()?.r || 0;
+function onInv(m) {
+  inv.slots = m.inv;
+  for (let i = 0; i < INV_SLOTS; i++) {
+    const s = m.inv[i], key = s && s.k === 'w' ? s.t + ':' + s.r : '';
+    if (key !== inv.keys[i]) { inv.keys[i] = key; inv.mags[i] = key ? WEAPONS[s.t].mag : 0; }
+  }
+  if (inv.sel === m.sel) inv.mags[inv.sel] = curW() ? Math.min(me.ammo, curW().mag) : 0;
+  inv.sel = m.sel;
+  if (Number.isFinite(m.sh)) me.sh = m.sh;
+  if (Number.isFinite(m.hp) && me.alive) me.hp = m.hp;
+  updateHp();
+  equip();
+}
+// zet in je hand wat in het gekozen vakje zit
+function equip() {
+  const s = curSlot(), key = s ? `${inv.sel}:${s.k}:${s.t}:${s.r}` : `${inv.sel}:-`;
+  if (key !== equipped) {
+    const first = equipped == null;
+    equipped = key;
+    me.reloading = 0; cancelHeal();
+    me.ammo = inv.mags[inv.sel] || 0;
+    setViewItem(s);
+    if (!first) { me.switchT = 0.3; sfx.swap?.(); }
+    if (vrOn()) vrSetGun();
+  }
+  updateAmmo(); renderHotbar();
+}
+function selectSlot(i) {
+  i = ((i % INV_SLOTS) + INV_SLOTS) % INV_SLOTS;
+  if (i === inv.sel || !me.alive) return;
+  if (curW()) inv.mags[inv.sel] = me.ammo;
+  inv.sel = i;
+  net({ t: 'slot', i });
+  equip();
+}
+function resetInvOnSpawn() {
+  inv.ammo = { ...START_AMMO };
+  for (let i = 0; i < INV_SLOTS; i++) { const s = inv.slots[i]; inv.mags[i] = s && s.k === 'w' ? WEAPONS[s.t].mag : 0; }
+  me.ammo = inv.mags[inv.sel] || 0;
+  updateAmmo(); renderHotbar();
+}
+function onMyDeath() {
+  cancelHeal();
+  inv.slots = [null, null, null, null, null]; inv.keys = ['', '', '', '', ''];
+  renderHotbar();
+}
+function renderHotbar() {
+  const el = $('hotbar'); if (!el) return;
+  el.innerHTML = inv.slots.map((s, i) => {
+    let inner = '';
+    if (s?.k === 'w') inner = `${gunIcon(s.t)}<em>${i === inv.sel ? me.ammo : inv.mags[i]}</em>`;
+    else if (s?.k === 'h') inner = `<span class="hi">${HEALS[s.t].icon}</span><em>×${s.n}</em>`;
+    return `<div class="slot ${i === inv.sel ? 'sel' : ''} ${s ? '' : 'empty'}" style="--r:${s ? LOOT_RAR[s.r] : '#3a4452'}"><b>${i + 1}</b>${inner}</div>`;
+  }).join('');
+}
+function toast(txt) {
+  const e = $('toast'); e.textContent = txt; e.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('show'), 1400);
+}
+// heals gebruiken
+function startHeal() {
+  const s = curSlot(); if (!s || s.k !== 'h' || me.healing) return;
+  const h = HEALS[s.t];
+  if ((h.hp && me.hp >= h.cap) || (h.sh && me.sh >= h.cap)) { toast(tr('hpFull')); return; }
+  me.healing = s.t; me.healT = me.healMax = h.time;
+  net({ t: 'useStart' });
+  $('healtxt').textContent = `${tr('healing')} ${tr('h_' + s.t)}`;
+  $('healui').classList.remove('hidden');
+  sfx.heal?.();
+}
+function finishHeal() { net({ t: 'useEnd' }); me.healing = null; $('healui').classList.add('hidden'); sfx.healDone?.(); }
+function cancelHeal() { if (!me.healing) return; me.healing = null; $('healui').classList.add('hidden'); }
+function setRemoteHeld(rp, h) {
+  rp.held = h;
+  if (rp.gun) { rp.gun.parent?.remove(rp.gun); untrackSkin(rp.gun); rp.gun = null; }
+  const info = playerInfo.get(rp.id) || {};
+  let g = null;
+  if (h >= 0 && h < 10 && WEAPON_IDS[h]) { g = buildGun(WEAPON_IDS[h]); applySkin(g, info.skin, info.hue); g.position.set(0.1, 0.48, -0.42); }
+  else if (h >= 10 && HEAL_IDS[h - 10]) { g = buildHeal(HEAL_IDS[h - 10]); g.position.set(0.15, 0.45, -0.38); }
+  if (g && rp.parts.Torso) rp.parts.Torso.add(g);
+  rp.gun = g;
+}
+
 // ================================================================ VR (WebXR)
 const camWorld = new THREE.Vector3();
 const vr = { gun: null, muzzle: null, hud: null, hudCtx: null, hudTex: null, hudT: 0, turn: 0, snapReady: true, moveX: 0, moveY: 0, haptic: null, prevB: false, grips: [] };
@@ -2015,15 +2390,23 @@ async function enterVR() {
   if (!started) await startMatch(); else enterGame();
 }
 function attachGun(grip) {
-  const g = weaponTemplate.clone(true);
-  applySkin(g, profile.skin, settings.hue);
-  // het handvat van het geweer in je hand
+  vr.rgrip = grip;
+  vr.haptic = (strength, ms) => { try { grip.userData.src?.gamepad?.hapticActuators?.[0]?.pulse(strength, ms); } catch {} };
+  vrSetGun();
+}
+// wat je in je rechterhand hebt (wapen of heal uit het gekozen vakje)
+function vrSetGun() {
+  const grip = vr.rgrip; if (!grip) return;
+  if (vr.gun) { grip.remove(vr.gun); untrackSkin(vr.gun); }
+  const s = curSlot();
+  const g = !s ? new THREE.Group() : s.k === 'w' ? buildGun(s.t) : buildHeal(s.t);
+  if (s?.k === 'w') applySkin(g, profile.skin, settings.hue);
   g.position.set(0, 0.07, -0.1);
   g.rotation.x = -0.25;
   grip.add(g);
   vr.gun = g;
   vr.muzzle = g.getObjectByName('MuzzlePoint') || g;
-  vr.haptic = (strength, ms) => { try { grip.userData.src?.gamepad?.hapticActuators?.[0]?.pulse(strength, ms); } catch {} };
+  vr.twoHand = false;
 }
 function attachWrist(grip) {
   // klein schermpje op je pols met HP, munitie en kills
@@ -2093,8 +2476,14 @@ function pollVR(dt) {
       vr.moveX = deadzone(ax[0]); vr.moveY = deadzone(ax[1]);
       keys.ShiftLeft = b(3); // stick indrukken = sprinten
       vr.leftGrip = b(1);    // knijpknop = geweer met twee handen vasthouden
+      if (b(4) && !vr.prevX) selectSlot(inv.sel + 1); // X = volgend vakje
+      if (b(5) && !vr.prevY) selectSlot(inv.sel - 1); // Y = vorig vakje
+      vr.prevX = b(4); vr.prevY = b(5);
     } else if (src.handedness === 'right') {
-      mouseDown = b(0);           // trekker = schieten
+      if (b(0) && !mouseDown) clickQueued = true;
+      mouseDown = b(0);           // trekker = schieten / heal gebruiken
+      if (b(1) && !vr.prevGrip) tryPickup(); // knijpen = oppakken
+      vr.prevGrip = b(1);
       keys.Space = b(4);          // A = springen
       if (b(5) && !vr.prevB) startReload(); // B = herladen
       vr.prevB = b(5);
@@ -2189,7 +2578,7 @@ function loop(time) {
     camera.rotation.y += (Math.random() - 0.5) * camShake * 0.03;
     camShake = Math.max(0, camShake - dt * 3);
   }
-  const targetFov = me.ads > 0.01 ? THREE.MathUtils.lerp(BASE_FOV, ADS_FOV, me.ads) : (vmState.sprint > 0.1 ? THREE.MathUtils.lerp(BASE_FOV, SPRINT_FOV, vmState.sprint) : BASE_FOV);
+  const targetFov = me.ads > 0.01 ? THREE.MathUtils.lerp(BASE_FOV, curW()?.fov || ADS_FOV, me.ads) : (vmState.sprint > 0.1 ? THREE.MathUtils.lerp(BASE_FOV, SPRINT_FOV, vmState.sprint) : BASE_FOV);
   if (!vrOn() && Math.abs(camera.fov - targetFov) > 0.01) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 16); camera.updateProjectionMatrix(); }
 
   updateViewModel(dt, t);
@@ -2197,6 +2586,7 @@ function loop(time) {
   updateRemotes(dt, now);
   updateParticles(dt);
   updateTracers(dt);
+  updateLoot(dt, t);
   camera.getWorldPosition(camWorld);
   updateListener(camera);
 
@@ -2256,7 +2646,7 @@ function loop(time) {
     });
     syncMenuRender();
     preloadMaps();
-    window.__dbg = { scene, renderer, sun, sky, camera, me, get bloom() { return bloomPass; }, remotes, setMap };
+    window.__dbg = { inv, lootObjs, selectSlot, step: loop, scene, renderer, sun, sky, camera, me, get bloom() { return bloomPass; }, remotes, setMap };
     $('loading').classList.add('hidden');
     renderer.setAnimationLoop(loop);
     initVR();

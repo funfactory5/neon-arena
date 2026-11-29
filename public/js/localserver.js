@@ -1,6 +1,7 @@
 // Spel-server die in de browser van de host draait (GitHub Pages / party / publieke lobby).
 // Praat dezelfde berichtentaal als server.js. Meerdere spelers: elke speler is een "client" met een send-functie.
 import { makeWorld, newBot, tickBot, DIFF } from './bots.js';
+import { createLoot, hitDamage } from './items.js';
 
 const KILLS_TO_WIN = 25, RESPAWN_MS = 3000, PROTECT_MS = 1500, DMG_BODY = 22, DMG_HEAD = 65, MAX_HUMANS = 16;
 const ORDER = ['arena', 'haven', 'ruins', 'city', 'valley'];
@@ -28,6 +29,9 @@ export async function createLocalServer() {
   const humans = () => [...clients.values()].filter((c) => c.player).length;
   const pub = (p) => ({ id: p.id, name: p.name, hue: p.hue, skin: p.skin, outfit: p.outfit, kills: p.kills, deaths: p.deaths, hp: p.hp, alive: p.alive, ping: 0, bot: !!p.bot });
   const allInfo = () => [...players.values()].map(pub);
+  const loot = createLoot({ emit: (m) => emit(m), sendTo: (p, m) => p.send?.(m) });
+  let lootMap = null;
+  const ensureLoot = () => { if (lootMap !== currentMap) { lootMap = currentMap; loot.reset(world); } };
 
   function pickSpawn() {
     const SP = MAPS[currentMap].spawns;
@@ -41,7 +45,8 @@ export async function createLocalServer() {
     return [...best];
   }
   function spawn(p) {
-    p.hp = 100; p.alive = true;
+    p.hp = 100; p.alive = true; p.sh = 0;
+    if (!p.bot) loot.initPlayer(p);
     let drop = false;
     if (MAPS[currentMap].big && !p.bot) {
       const h = MAPS[currentMap].half * 0.75;
@@ -60,12 +65,14 @@ export async function createLocalServer() {
     p.yaw = Math.atan2(p.pos[0], p.pos[2]);
     emit({ t: 'spawn', id: p.id, pos: p.pos, yaw: p.yaw, drop });
   }
-  function applyHit(p, v, head) {
+  function applyHit(p, v, head, n = 1) {
     if (!v || !v.alive || v === p || matchOver || Date.now() < v.protectedUntil) return;
-    const dmg = head ? DMG_HEAD : DMG_BODY;
-    v.hp = Math.max(0, v.hp - dmg);
-    emit({ t: 'dmg', target: v.id, by: p.id, hp: v.hp, amount: dmg, head, from: p.pos });
+    const dmg = p.bot ? (head ? DMG_HEAD : DMG_BODY) : hitDamage(loot.weapon(p), head, n);
+    if (!dmg) return;
+    loot.hurt(v, dmg);
+    emit({ t: 'dmg', target: v.id, by: p.id, hp: v.hp, sh: v.sh, amount: dmg, head, from: p.pos });
     if (v.hp <= 0) {
+      loot.onDeath(v);
       v.alive = false; v.deaths++; v.streak = 0; p.kills++; p.streak++;
       emit({ t: 'kill', killer: p.id, victim: v.id, head, streak: p.streak, scores: allInfo() });
       if (p.bot) p.danceUntil = Date.now() + 2200;
@@ -77,6 +84,7 @@ export async function createLocalServer() {
     currentMap = id; world = await worldOf(id); matchOver = false;
     for (const p of players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; }
     emit({ t: 'matchStart', scores: allInfo(), map: currentMap });
+    lootMap = currentMap; loot.reset(world);
     for (const p of players.values()) spawn(p);
   }
   function endMatch(w) {
@@ -109,13 +117,14 @@ export async function createLocalServer() {
     if (!humans()) return;
     if (!matchOver) {
       botTurn++;
+      loot.tick(now);
       for (const p of players.values()) {
         if (!p.bot) continue;
         if (p.danceUntil > now) { p.anim = 16 | (1 << 5); continue; }
         tickBot(p, dt, { world, players, diff: config.diff, now, shoot: botShoot });
       }
     }
-    emit({ t: 'snap', p: [...players.values()].map((p) => [p.id, r2(p.pos[0]), r2(p.pos[1]), r2(p.pos[2]), r2(p.yaw), r2(p.pitch), p.anim, p.hp, p.alive ? 1 : 0]) });
+    emit({ t: 'snap', p: [...players.values()].map((p) => [p.id, r2(p.pos[0]), r2(p.pos[1]), r2(p.pos[2]), r2(p.yaw), r2(p.pitch), p.anim, p.hp, p.alive ? 1 : 0, loot.held(p)]) });
   }, 50);
   setInterval(() => { if (humans()) emit({ t: 'scores', scores: allInfo() }); }, 2000);
 
@@ -154,21 +163,31 @@ export async function createLocalServer() {
           const p = { id: nextId++, name: String(m.name || 'Speler').replace(/[<>&"'`]/g, '').slice(0, 16) || 'Speler', hue: ((m.hue | 0) % 360 + 360) % 360,
             skin: String(m.skin || 'default').slice(0, 24), outfit: String(m.outfit || 'default').slice(0, 24),
             pos: [0, 0, 0], yaw: 0, pitch: 0, anim: 0, hp: 100, alive: false, kills: 0, deaths: 0, streak: 0, protectedUntil: 0, joined: true, lastHit: 0 };
+          p.send = (msg) => out(c, msg);
           c.player = p; players.set(p.id, p);
           out(c, { t: 'welcome', id: p.id, players: allInfo(), killsToWin: KILLS_TO_WIN, map: currentMap });
+          ensureLoot();
+          out(c, { t: 'loot', l: loot.list() });
           emit({ t: 'joined', player: pub(p) }, p);
           emit({ t: 'chat', name: '', key: 'joinedMsg', vars: { n: p.name } });
           spawn(p); syncBots();
           break;
         }
         case 's': if (me && me.alive && Array.isArray(m.p)) { me.pos = m.p.slice(0, 3).map(Number); me.yaw = +m.y || 0; me.pitch = +m.x || 0; me.anim = m.a | 0; } break;
-        case 'shot': if (me && me.alive) emit({ t: 'shot', id: me.id, o: m.o, e: m.e }, me); break;
+        case 'shot': if (me && me.alive) emit({ t: 'shot', id: me.id, o: m.o, e: m.e, w: m.w }, me); break;
         case 'hit': {
           if (!me || !me.alive) return;
-          const now = Date.now(); if (now - me.lastHit < 70) return; me.lastHit = now;
-          applyHit(me, players.get(m.target | 0), !!m.head);
+          const w = loot.weapon(me); if (!w) return;
+          const now = Date.now();
+          const same = m.s != null && m.s === me.lastShot && w.def.pellets > 1;
+          if (!same && now - me.lastHit < Math.max(56, w.def.rate * 600)) return;
+          me.lastHit = now; me.lastShot = m.s;
+          applyHit(me, players.get(m.target | 0), !!m.head, m.n);
           break;
         }
+        case 'pick': case 'slot': case 'drop': case 'useStart': case 'useEnd':
+          if (me) loot.handle(me, m);
+          break;
         case 'chat': if (me) emit({ t: 'chat', name: me.name, hue: me.hue, text: String(m.text).replace(/[<>&"'`]/g, '').slice(0, 120) }); break;
         case 'skin':
           if (!me) return;

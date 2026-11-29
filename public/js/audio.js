@@ -91,15 +91,44 @@ function tone(dest, t, type, f0, f1, dur, gain) {
 }
 
 export const sfx = {
-  shot(pos) { // pos = null voor je eigen wapen
+  shot(pos, kind) { // pos = null voor je eigen wapen
     if (!ctx) return;
     const t = ctx.currentTime, d = out(pos);
     const own = !pos;
-    noise(d, t, 0.25, 'lowpass', own ? 5200 : 3000, 0.7, own ? 0.9 : 1.4, 0.16);
-    noise(d, t, 0.5, 'bandpass', 900, 1.2, own ? 0.5 : 0.8, 0.35);
-    tone(d, t, 'sine', 150, 42, 0.18, own ? 0.9 : 1.0);
-    tone(d, t, 'square', 1800, 300, 0.03, 0.08);
-    if (own) noise(verb, t, 0.4, 'lowpass', 1800, 0.5, 0.35, 0.4);
+    // [toonhoogte, lengte/zwaarte, volume] per wapen
+    const [f, L, v] = { pistol: [1.3, 0.7, 0.8], smg: [1.45, 0.55, 0.65], shotgun: [0.6, 1.6, 1.15], sniper: [0.5, 2.0, 1.3] }[kind] || [1, 1, 1];
+    noise(d, t, 0.25 * L, 'lowpass', (own ? 5200 : 3000) * f, 0.7, (own ? 0.9 : 1.4) * v, 0.16 * L);
+    noise(d, t, 0.5 * L, 'bandpass', 900 * f, 1.2, (own ? 0.5 : 0.8) * v, 0.35 * L);
+    tone(d, t, 'sine', 150 * f, 42, 0.18 * L, (own ? 0.9 : 1.0) * v);
+    tone(d, t, 'square', 1800 * f, 300, 0.03, 0.08);
+    if (own) noise(verb, t, 0.4 * L, 'lowpass', 1800, 0.5, 0.35 * v, 0.4 * L);
+    if (kind === 'shotgun' && own) noise(master, t + 0.35, 0.08, 'bandpass', 1400, 3, 0.4, 0.08); // pomp
+  },
+  pickup() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    tone(master, t, 'triangle', 700, 1100, 0.07, 0.18);
+    noise(master, t, 0.05, 'bandpass', 2600, 3, 0.25, 0.05);
+  },
+  swap() {
+    if (!ctx) return;
+    noise(master, ctx.currentTime, 0.06, 'bandpass', 1500, 4, 0.35, 0.06);
+  },
+  chest(pos) {
+    if (!ctx) return;
+    const t = ctx.currentTime, d = out(pos);
+    noise(d, t, 0.2, 'lowpass', 600, 1, 0.6, 0.2);
+    [784, 988, 1175, 1568].forEach((f, i) => tone(d, t + 0.08 + i * 0.07, 'triangle', f, f, 0.3, 0.2));
+  },
+  heal() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    noise(master, t, 0.3, 'bandpass', 1200, 2, 0.2, 0.3);
+  },
+  healDone() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    [523, 784, 1047].forEach((f, i) => tone(master, t + i * 0.06, 'sine', f, f, 0.25, 0.18));
   },
   hit(head) {
     if (!ctx) return;

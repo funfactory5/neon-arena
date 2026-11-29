@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { makeWorld, newBot, tickBot, DIFF } from './public/js/bots.js';
+import { createLoot, hitDamage, WEAPONS } from './public/js/items.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -172,6 +173,10 @@ let nextId = 1;
 let matchOver = false;
 
 const HUES = [0, 30, 55, 120, 160, 190, 220, 265, 300, 330];
+const BOT_GUN = { def: WEAPONS.ar, r: 0 };
+const loot = createLoot({ emit: (m) => broadcast(m), sendTo: (p, m) => send(p.ws, m) });
+let lootMap = null;
+function ensureLoot() { if (lootMap !== currentMap) { lootMap = currentMap; loot.reset(world); } }
 
 function send(ws, msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
 function broadcast(msg, except) {
@@ -203,6 +208,8 @@ function pickSpawn() {
 function spawn(p) {
   p.hp = MAX_HP;
   p.alive = true;
+  p.sh = 0;
+  if (!p.bot) loot.initPlayer(p);
   let drop = false;
   if (MAPS[currentMap].big && !p.bot) {
     // grote map: spring uit de lucht boven een willekeurige plek
@@ -228,12 +235,14 @@ function sanitize(str, max) {
 }
 
 // schade (gebruikt door spelers en bots)
-function applyHit(p, v, head) {
+function applyHit(p, v, head, n = 1) {
   if (!v || !v.alive || v === p || matchOver || Date.now() < v.protectedUntil) return;
-  const dmg = head ? DMG_HEAD : DMG_BODY;
-  v.hp = Math.max(0, v.hp - dmg);
-  broadcast({ t: 'dmg', target: v.id, by: p.id, hp: v.hp, amount: dmg, head, from: p.pos });
+  const dmg = p.bot ? (head ? DMG_HEAD : DMG_BODY) : hitDamage(loot.weapon(p), head, n);
+  if (!dmg) return;
+  loot.hurt(v, dmg);
+  broadcast({ t: 'dmg', target: v.id, by: p.id, hp: v.hp, sh: v.sh, amount: dmg, head, from: p.pos });
   if (v.hp <= 0) {
+    loot.onDeath(v);
     v.alive = false;
     v.deaths++; v.streak = 0;
     p.kills++; p.streak++;
@@ -263,7 +272,10 @@ wss.on('connection', (ws) => {
         p.skin = sanitize(m.skin, 24) || 'default';
         p.outfit = sanitize(m.outfit, 24) || 'default';
         players.set(p.id, p);
+        p.send = (msg) => send(ws, msg);
         send(ws, { t: 'welcome', id: p.id, players: allInfo(), killsToWin: KILLS_TO_WIN, map: currentMap });
+        ensureLoot();
+        send(ws, { t: 'loot', l: loot.list() });
         broadcast({ t: 'joined', player: publicInfo(p) }, p);
         broadcast({ t: 'chat', name: '', key: 'joinedMsg', vars: { n: p.name } });
         spawn(p);
@@ -280,21 +292,28 @@ wss.on('connection', (ws) => {
       }
       case 'shot': { // alleen visueel: tracer voor anderen
         if (!p.joined || !p.alive) return;
-        broadcast({ t: 'shot', id: p.id, o: m.o, e: m.e }, p);
+        broadcast({ t: 'shot', id: p.id, o: m.o, e: m.e, w: m.w }, p);
         break;
       }
       case 'hit': {
         if (!p.joined || !p.alive) return;
+        const w = loot.weapon(p);
+        if (!w) return;
+        // anti-cheat: niet sneller dan het wapen kan (hagel mag meerdere treffers per schot)
         const now = Date.now();
-        if (now - p.lastHit < MIN_HIT_INTERVAL) return;
-        p.lastHit = now;
+        const same = m.s != null && m.s === p.lastShot && w.def.pellets > 1;
+        if (!same && now - p.lastHit < Math.max(MIN_HIT_INTERVAL * 0.8, w.def.rate * 1000 * 0.6)) return;
+        p.lastHit = now; p.lastShot = m.s;
         const v = players.get(m.target | 0);
         if (!v) return;
         const dx = v.pos[0] - p.pos[0], dy = v.pos[1] - p.pos[1], dz = v.pos[2] - p.pos[2];
-        if (dx * dx + dy * dy + dz * dz > 260 * 260) return;
-        applyHit(p, v, !!m.head);
+        if (dx * dx + dy * dy + dz * dz > (w.def.range + 15) ** 2) return;
+        applyHit(p, v, !!m.head, m.n);
         break;
       }
+      case 'pick': case 'slot': case 'drop': case 'useStart': case 'useEnd':
+        if (p.joined) loot.handle(p, m);
+        break;
       case 'chat': {
         if (!p.joined) return;
         const text = sanitize(m.text, 120);
@@ -330,6 +349,7 @@ function startRound(id) {
   matchOver = false;
   for (const p of players.values()) { p.kills = 0; p.deaths = 0; p.streak = 0; }
   broadcast({ t: 'matchStart', scores: allInfo(), map: currentMap });
+  lootMap = currentMap; loot.reset(world);
   for (const p of players.values()) spawn(p);
 }
 function chooseMap(id, by) {
@@ -370,6 +390,7 @@ setInterval(() => {
   const now = Date.now(), dt = Math.min(0.1, (now - lastBotTick) / 1000);
   lastBotTick = now;
   if (matchOver) return;
+  if (humans()) loot.tick(now);
   for (const p of players.values()) {
     if (!p.bot) continue;
     if (p.danceUntil > now) { p.anim = 16 | (1 << 5); continue; }
@@ -383,7 +404,7 @@ setInterval(() => {
   const list = [];
   for (const p of players.values()) {
     list.push([p.id, +p.pos[0].toFixed(3), +p.pos[1].toFixed(3), +p.pos[2].toFixed(3),
-      +p.yaw.toFixed(3), +p.pitch.toFixed(3), p.anim, p.hp, p.alive ? 1 : 0]);
+      +p.yaw.toFixed(3), +p.pitch.toFixed(3), p.anim, p.hp, p.alive ? 1 : 0, loot.held(p)]);
   }
   broadcast({ t: 'snap', p: list });
 }, 1000 / TICK);
